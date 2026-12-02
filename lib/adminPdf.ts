@@ -1,0 +1,68 @@
+"use client";
+import { loadPdfjs, pdfLinks, type PdfDoc } from "./pdf";
+import { sb } from "./supabase";
+import type { Hot } from "./types";
+
+export const isPdf = (f?: File | null) => !!f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+export const fileSize = (f: File) => f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1024)) + " KB";
+export const tooBig = (m: string) => /size|exceed|large/i.test(m) ? "The PDF is larger than the 500 MB upload limit. Please compress it and try again." : m;
+
+const toBlob = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/jpeg", q));
+
+/** Open a PDF file the admin picked and draw its cover picture. */
+export async function readPdfFile(file: File) {
+  const pdfjs = await loadPdfjs();
+  const buf = await file.arrayBuffer();
+  const doc = await pdfjs.getDocument({ data: buf.slice(0) }).promise;
+  const p1 = await doc.getPage(1); const v1 = p1.getViewport({ scale: 1 });
+  const vp = p1.getViewport({ scale: 800 / v1.width });
+  const cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
+  await p1.render({ canvasContext: cv.getContext("2d")!, viewport: vp }).promise;
+  const coverBlob = await toBlob(cv, 0.85);
+  return { doc: doc as PdfDoc, v1, coverBlob };
+}
+
+/** Open a PDF already stored in Supabase. */
+export async function openStoredPdf(pdfPath: string) {
+  const { data, error } = await sb().storage.from("issue-pdfs").createSignedUrl(pdfPath, 3600);
+  if (error || !data) throw new Error(error?.message || "Could not open the PDF");
+  const pdfjs = await loadPdfjs();
+  return (await pdfjs.getDocument({ url: data.signedUrl }).promise) as PdfDoc;
+}
+
+// ---------- fast page pictures ----------
+// Each page is saved as a light web picture (plus a tiny thumbnail) so readers
+// only download the pages they look at, instead of the whole print PDF.
+const PAGE_W = 1400, THUMB_W = 160;
+export class Paused extends Error { constructor() { super("paused"); } }
+
+export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void, shouldStop?: () => boolean) {
+  const db = sb();
+  await db.from("issues").update({ pages_ready: false }).eq("id", issueId);
+  const links: Record<number, Hot[]> = {}, uploads: Promise<void>[] = [];
+  const put = (path: string, blob: Blob) => db.storage.from("issue-pages").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" })
+    .then((r) => { if (r.error) throw new Error(r.error.message); });
+  for (let n = 1; n <= doc.numPages; n++) {
+    if (shouldStop && shouldStop()) throw new Paused();
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: PAGE_W / base.width });
+    const cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const ctx = cv.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const tc = document.createElement("canvas"); tc.width = THUMB_W; tc.height = Math.round(THUMB_W * cv.height / cv.width);
+    tc.getContext("2d")!.drawImage(cv, 0, 0, tc.width, tc.height);
+    const [big, small] = await Promise.all([toBlob(cv, 0.82), toBlob(tc, 0.75)]);
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const l = (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x as Hot);
+    if (l.length) links[n] = l;
+    page.cleanup();
+    uploads.push(put(`${issueId}/${n}.jpg`, big), put(`${issueId}/t${n}.jpg`, small));
+    if (uploads.length >= 6) await Promise.all(uploads.splice(0));
+    progress && progress(n, doc.numPages);
+  }
+  await Promise.all(uploads);
+  const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: links }).eq("id", issueId);
+  if (error) throw new Error(error.message);
+  return links;
+}

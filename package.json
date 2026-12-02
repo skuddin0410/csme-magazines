@@ -1,0 +1,26 @@
+{
+  "name": "csme-magazines",
+  "version": "2.0.0",
+  "private": true,
+  "description": "CanadianSME digital magazine reader (Next.js)",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.4",
+    "next": "^15.5.0",
+    "page-flip": "^2.0.7",
+    "pdfjs-dist": "3.11.174",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "typescript": "^5.6.0"
+  }
+}

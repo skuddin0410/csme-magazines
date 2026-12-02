@@ -1,0 +1,9 @@
+@import "./scoped.css";
+
+html, body { margin: 0; padding: 0; }
+body { background: #faf7f2; }
+
+/* Each page wrapper fills the screen the way the old <body> did */
+.lib { min-height: 100vh; }
+.mag.adm { min-height: 100vh; }
+.mag.reader { height: 100vh; height: 100dvh; }
