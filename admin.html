@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Magazine Admin</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: #f5f4f0; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px 60px; }
+  .login { max-width: 380px; margin: 12vh auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 30px; }
+  .login h1 { font-family: var(--serif); margin: 0 0 6px; }
+  .atabs { display: flex; gap: 6px; margin: 22px 0; flex-wrap: wrap; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 18px; margin-bottom: 16px; }
+  .row { display: flex; gap: 14px; align-items: center; }
+  .ilist .item { display: grid; grid-template-columns: 64px 1fr auto; gap: 16px; align-items: center; padding: 14px 0; border-top: 1px solid var(--line); }
+  .ilist .item:first-of-type { border-top: 0; }
+  .thumb { width: 64px; aspect-ratio: 8.5/11; background: #eee center/cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .item h4 { margin: 0 0 3px; font-size: 15px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .pill { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 999px; background: #eef7ee; color: #1d6b2c; margin-right: 6px; }
+  .pill.off { background: #f3f2ee; color: #777; }
+  .acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 430px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .kpi { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+  .kpi b { display: block; font-size: 26px; font-family: var(--serif); }
+  .kpi span { color: var(--muted); font-size: 13px; }
+  .overlay { position: fixed; inset: 0; background: rgba(20,20,24,.55); z-index: 40; display: none; align-items: flex-start; justify-content: center; overflow: auto; padding: 30px 16px; }
+  .overlay.on { display: flex; }
+  .panel { background: #fff; border-radius: 14px; width: min(620px, 100%); padding: 24px; }
+  .panel.wide { width: min(1180px, 100%); }
+  .panel h2 { font-family: var(--serif); margin: 0 0 4px; }
+  .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--ink); }
+  .status { font-size: 14px; color: var(--muted); margin-top: 12px; min-height: 20px; }
+  .editor { display: grid; grid-template-columns: 1fr 320px; gap: 22px; margin-top: 16px; }
+  .pagebox { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; user-select: none; background: #eee; touch-action: none; cursor: crosshair; }
+  .pagebox canvas { display: block; width: auto; max-width: 100%; max-height: calc(100vh - 190px); }
+  .box { position: absolute; border: 2px solid #c8102e; background: rgba(200,16,46,.12); border-radius: 2px; }
+  .box.vid { border-color: #2459c7; background: rgba(36,89,199,.14); }
+  .box.pdf { border: 2px dashed #888; background: rgba(0,0,0,.04); pointer-events: none; }
+  .box.draft { border-style: dashed; }
+  .box span { position: absolute; top: -20px; left: -2px; font-size: 11px; background: #c8102e; color: #fff; padding: 1px 5px; border-radius: 3px; white-space: nowrap; }
+  .box.vid span { background: #2459c7; }
+  .hlist { font-size: 13px; }
+  .hlist div { display: flex; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); word-break: break-all; }
+  .seg { display: flex; gap: 6px; } .seg label { margin: 0; display: flex; gap: 5px; align-items: center; color: var(--ink); font-size: 14px; border: 1px solid var(--line); padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+  .hint { background: #fbfaf6; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
+  code.embed { display: block; background: #1c1c21; color: #e9e8e3; padding: 12px; border-radius: 8px; font-size: 12px; word-break: break-all; white-space: pre-wrap; }
+  @media (max-width: 860px) { .editor { grid-template-columns: 1fr; } .ilist .item { grid-template-columns: 54px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } }
+</style>
+</head>
+<body>
+<div id="loginView" class="login" style="display:none">
+  <h1>Magazine Admin</h1>
+  <p class="meta">Sign in to upload and manage issues.</p>
+  <form id="loginForm">
+    <label>Email</label><input type="email" id="lemail" required autocomplete="username">
+    <label>Password</label><input type="password" id="lpass" required autocomplete="current-password">
+    <div style="margin-top:18px"><button class="btn" type="submit">Sign in</button></div>
+    <div class="status" id="lstatus"></div>
+  </form>
+</div>
+
+<div id="appView" style="display:none">
+  <header class="top"><a class="brand" href="./" target="_blank">CanadianSME <span>Magazines</span> · Admin</a>
+    <div class="row"><span class="meta" id="who"></span><button class="btn ghost small" id="logout">Sign out</button></div></header>
+  <div class="wrap">
+    <div class="atabs">
+      <button class="tab on" data-v="issues">Issues</button>
+      <button class="tab" data-v="stats">Reader stats</button>
+      <button class="tab" data-v="readers">Email list</button>
+    </div>
+    <div id="v-issues"></div>
+    <div id="v-stats" style="display:none"></div>
+    <div id="v-readers" style="display:none"></div>
+  </div>
+</div>
+
+<!-- New issue -->
+<div class="overlay" id="newOv"><div class="panel">
+  <h2>Upload a new issue</h2>
+  <p class="meta">Upload the finished PDF. Links already inside the PDF (ads, websites) become clickable automatically.</p>
+  <form id="newForm">
+    <label>Magazine</label><select id="nPub" required></select>
+    <label>Issue title</label><input type="text" id="nTitle" required placeholder="e.g. December 2026 – Small Business Awards Edition">
+    <label>Issue date</label><input type="date" id="nDate">
+    <label>Short description (optional)</label><textarea id="nDesc" rows="2"></textarea>
+    <label>PDF file</label><input type="file" id="nFile" accept="application/pdf" required>
+    <div class="check"><input type="checkbox" id="nEmail" checked> Ask readers for their email before reading</div>
+    <div class="check"><input type="checkbox" id="nPublish"> Publish now (show it on the website)</div>
+    <div style="margin-top:20px" class="row"><button class="btn" type="submit" id="nGo">Upload issue</button><button class="btn ghost" type="button" data-close>Cancel</button></div>
+    <div class="status" id="nStatus"></div>
+  </form>
+</div></div>
+
+<!-- Share / embed -->
+<div class="overlay" id="shareOv"><div class="panel">
+  <h2>Share this issue</h2>
+  <label>Link to the issue</label><code class="embed" id="shLink"></code>
+  <div style="margin:8px 0 4px"><button class="btn small" data-copy="shLink">Copy link</button></div>
+  <label>Embed code (paste into canadiansme.ca or any website)</label><code class="embed" id="shEmbed"></code>
+  <div style="margin-top:8px" class="row"><button class="btn small" data-copy="shEmbed">Copy embed code</button><button class="btn ghost small" data-close>Close</button></div>
+</div></div>
+
+<!-- Links & videos editor -->
+<div class="overlay" id="edOv"><div class="panel wide">
+  <div class="row" style="justify-content:space-between;flex-wrap:wrap">
+    <div><h2 id="edTitle">Links &amp; videos</h2><p class="meta">Drag a box over an ad, logo or photo, then choose where it should go.</p></div>
+    <div class="row"><button class="btn ghost small" id="edPrev">‹ Prev</button><span class="meta" id="edPage"></span><button class="btn ghost small" id="edNext">Next ›</button><button class="btn small" data-close>Done</button></div>
+  </div>
+  <div class="editor">
+    <div><div class="pagebox" id="pagebox"><canvas id="edCanvas"></canvas><div id="edBoxes"></div></div></div>
+    <div>
+      <div id="edForm" class="card" style="display:none">
+        <b>New clickable area</b>
+        <label>What happens when a reader clicks it?</label>
+        <div class="seg"><label><input type="radio" name="hk" value="link" checked> Opens a website</label><label><input type="radio" name="hk" value="video"> Plays a video</label></div>
+        <label id="hUrlLbl">Web address</label><input type="url" id="hUrl" placeholder="https://">
+        <label>Label (optional, for your stats)</label><input type="text" id="hLabel" placeholder="e.g. RBC full-page ad">
+        <div class="row" style="margin-top:14px"><button class="btn small" id="hSave">Save</button><button class="btn ghost small" id="hCancel">Cancel</button></div>
+        <div class="status" id="hStatus"></div>
+      </div>
+      <div class="hint" id="edHint">Videos can be YouTube, Vimeo or a direct .mp4 link. Grey dashed boxes are links already inside your PDF — they work automatically.</div>
+      <h4 style="margin:18px 0 4px">On this page</h4>
+      <div class="hlist" id="edList"></div>
+    </div>
+  </div>
+</div></div>
+<div class="toast" id="toast"></div>
+
+<script src="vendor/supabase.js"></script>
+<script src="vendor/pdf.min.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+let pubs = [], issues = [], stats = {}, rcounts = {};
+function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 2400); }
+document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest(".overlay").classList.remove("on"));
+document.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); toast("Copied"); } catch (e) { prompt("Copy:", $(b.dataset.copy).textContent); } });
+const slugify = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+const nf = (n) => Number(n || 0).toLocaleString("en-CA");
+const mins = (s) => { s = Math.round(s || 0); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
+
+// ---------- sign in ----------
+async function boot() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) { $("loginView").style.display = "block"; $("appView").style.display = "none"; return; }
+  const { data: ok } = await sb.rpc("am_i_admin");
+  if (!ok) { await sb.auth.signOut(); $("loginView").style.display = "block"; $("lstatus").textContent = "This account is not an admin."; return; }
+  $("who").textContent = session.user.email;
+  $("loginView").style.display = "none"; $("appView").style.display = "block";
+  await loadAll();
+}
+$("loginForm").onsubmit = async (e) => {
+  e.preventDefault(); $("lstatus").textContent = "Signing in…";
+  const { error } = await sb.auth.signInWithPassword({ email: $("lemail").value.trim(), password: $("lpass").value });
+  if (error) { $("lstatus").textContent = error.message; return; }
+  $("lstatus").textContent = ""; boot();
+};
+$("logout").onclick = async () => { await sb.auth.signOut(); location.reload(); };
+document.querySelectorAll(".atabs .tab").forEach(t => t.onclick = () => {
+  document.querySelectorAll(".atabs .tab").forEach(x => x.classList.toggle("on", x === t));
+  ["issues", "stats", "readers"].forEach(v => $("v-" + v).style.display = v === t.dataset.v ? "block" : "none");
+  if (t.dataset.v === "readers") loadReaders(0);
+  if (t.dataset.v === "stats") renderStats();
+});
+
+async function loadAll() {
+  const [p, i, s, r] = await Promise.all([
+    sb.from("publications").select("*").order("sort_order"),
+    sb.from("issues").select("*").order("issue_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }),
+    sb.from("issue_stats").select("*"),
+    sb.from("issue_reader_counts").select("*")
+  ]);
+  pubs = p.data || []; issues = i.data || [];
+  stats = Object.fromEntries((s.data || []).map(x => [x.issue_id, x]));
+  rcounts = Object.fromEntries((r.data || []).map(x => [x.issue_id, x]));
+  renderIssues();
+}
+const pubOf = (i) => pubs.find(p => p.id === i.publication_id) || {};
+
+// ---------- issues ----------
+function renderIssues() {
+  const html = [`<div class="row" style="justify-content:space-between;margin-bottom:14px"><h2 style="font-family:var(--serif);margin:0">Issues</h2><button class="btn" id="newBtn">+ Upload new issue</button></div>`];
+  pubs.forEach(p => {
+    const list = issues.filter(i => i.publication_id === p.id);
+    html.push(`<div class="card"><b>${esc(p.name)}</b> <span class="meta">· ${list.length} issue${list.length === 1 ? "" : "s"}</span><div class="ilist">${
+      list.length ? list.map(i => { const st = stats[i.id] || {}, rc = rcounts[i.id] || {};
+        return `<div class="item"><div class="thumb" style="background-image:url('${esc(i.cover_url || "")}')"></div>
+        <div><h4>${esc(i.title)}</h4>
+          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>
+          ${esc(fmtDate(i.issue_date))} · ${i.page_count || "?"} pages · ${nf(st.opens)} opens · ${nf(rc.unique_emails)} emails</div></div>
+        <div class="acts">
+          <button class="btn small" data-a="edit" data-id="${i.id}">Links &amp; videos</button>
+          <button class="btn ghost small" data-a="pub" data-id="${i.id}">${i.published ? "Unpublish" : "Publish"}</button>
+          <button class="btn ghost small" data-a="gate" data-id="${i.id}">${i.requires_email ? "Make open" : "Require email"}</button>
+          <button class="btn ghost small" data-a="share" data-id="${i.id}">Share / embed</button>
+          <a class="btn ghost small" href="read.html?issue=${encodeURIComponent(i.slug)}" target="_blank">View</a>
+          <button class="btn danger small" data-a="del" data-id="${i.id}">Delete</button>
+        </div></div>`; }).join("") : `<p class="meta">No issues yet.</p>`}</div></div>`);
+  });
+  $("v-issues").innerHTML = html.join("");
+  $("newBtn").onclick = openNew;
+  $("v-issues").querySelectorAll("[data-a]").forEach(b => b.onclick = () => issueAction(b.dataset.a, issues.find(i => i.id === b.dataset.id)));
+}
+
+async function issueAction(a, i) {
+  if (a === "pub" || a === "gate") {
+    const patch = a === "pub" ? { published: !i.published } : { requires_email: !i.requires_email };
+    const { error } = await sb.from("issues").update(patch).eq("id", i.id);
+    if (error) return toast("Could not save: " + error.message);
+    Object.assign(i, patch); renderIssues(); toast("Saved");
+  }
+  if (a === "share") {
+    const link = `${siteUrl()}/read.html?issue=${encodeURIComponent(i.slug)}`;
+    $("shLink").textContent = link;
+    $("shEmbed").textContent = `<iframe src="${link}&embed=1" style="width:100%;max-width:1200px;aspect-ratio:3/2;min-height:480px;border:0;border-radius:8px" allow="fullscreen; autoplay" allowfullscreen title="${i.title.replace(/"/g, "")}"></iframe>`;
+    $("shareOv").classList.add("on");
+    if (!i.published) toast("Note: this issue is still a draft — publish it so readers can open it.");
+  }
+  if (a === "edit") openEditor(i);
+  if (a === "del") {
+    if (!confirm(`Delete "${i.title}"? This removes the issue, its PDF, links and stats. This cannot be undone.`)) return;
+    if (i.pdf_path) await sb.storage.from("issue-pdfs").remove([i.pdf_path]);
+    await sb.storage.from("covers").remove([`${i.id}.jpg`]);
+    const { error } = await sb.from("issues").delete().eq("id", i.id);
+    if (error) return toast("Could not delete: " + error.message);
+    issues = issues.filter(x => x.id !== i.id); renderIssues(); toast("Deleted");
+  }
+}
+
+function openNew() {
+  $("nPub").innerHTML = pubs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  $("newForm").reset(); $("nEmail").checked = true; $("nStatus").textContent = ""; $("nGo").disabled = false;
+  $("newOv").classList.add("on");
+}
+$("newForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const file = $("nFile").files[0];
+  if (!file) return;
+  const st = (t) => $("nStatus").textContent = t;
+  $("nGo").disabled = true;
+  try {
+    st("Reading the PDF…");
+    const buf = await file.arrayBuffer();
+    const doc = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+    const p1 = await doc.getPage(1); const v1 = p1.getViewport({ scale: 1 });
+    const vp = p1.getViewport({ scale: 800 / v1.width });
+    const cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
+    await p1.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+    const coverBlob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+
+    const id = crypto.randomUUID();
+    const pub = pubs.find(p => p.id === $("nPub").value);
+    const slug = slugify(`${pub.slug} ${$("nTitle").value}`) + "-" + id.slice(0, 4);
+    st(`Uploading the PDF (${(file.size / 1048576).toFixed(1)} MB) — please keep this page open…`);
+    const up = await sb.storage.from("issue-pdfs").upload(`${id}.pdf`, file, { contentType: "application/pdf" });
+    if (up.error) throw new Error(/size|exceed|large/i.test(up.error.message) ? "The PDF is larger than your Supabase upload limit. Raise the limit in Supabase → Storage → Settings (see guide), or compress the PDF." : up.error.message);
+    st("Saving the cover…");
+    const cu = await sb.storage.from("covers").upload(`${id}.jpg`, coverBlob, { contentType: "image/jpeg", upsert: true });
+    if (cu.error) throw new Error(cu.error.message);
+    const coverUrl = sb.storage.from("covers").getPublicUrl(`${id}.jpg`).data.publicUrl;
+    const { error } = await sb.from("issues").insert({ id, publication_id: pub.id, slug, title: $("nTitle").value.trim(), description: $("nDesc").value.trim() || null,
+      issue_date: $("nDate").value || null, pdf_path: `${id}.pdf`, cover_url: coverUrl, page_count: doc.numPages,
+      page_width: v1.width, page_height: v1.height, requires_email: $("nEmail").checked, published: $("nPublish").checked });
+    if (error) throw new Error(error.message);
+    st("Done!"); $("newOv").classList.remove("on"); toast("Issue uploaded"); await loadAll();
+  } catch (err) { st("Problem: " + err.message); $("nGo").disabled = false; }
+};
+
+// ---------- links & videos editor ----------
+let ed = { issue: null, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null };
+async function openEditor(i) {
+  ed = { issue: i, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null };
+  $("edTitle").textContent = "Links & videos — " + i.title;
+  $("edOv").classList.add("on"); $("edForm").style.display = "none"; $("edList").innerHTML = "Loading…";
+  const [{ data: signed }, { data: hots }] = await Promise.all([
+    sb.storage.from("issue-pdfs").createSignedUrl(i.pdf_path, 3600),
+    sb.from("hotspots").select("*").eq("issue_id", i.id)
+  ]);
+  ed.hots = hots || [];
+  ed.pdf = await pdfjsLib.getDocument({ url: signed.signedUrl }).promise;
+  showEdPage(1);
+}
+async function showEdPage(n) {
+  if (!ed.pdf) return;
+  ed.page = Math.max(1, Math.min(ed.pdf.numPages, n)); ed.draft = null; $("edForm").style.display = "none";
+  $("edPage").textContent = `Page ${ed.page} of ${ed.pdf.numPages}`;
+  const page = await ed.pdf.getPage(ed.page);
+  const base = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 1400 / base.width });
+  const cv = $("edCanvas"); cv.width = vp.width; cv.height = vp.height;
+  await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+  const anns = await page.getAnnotations().catch(() => []);
+  ed.pdfLinks[ed.page] = anns.filter(a => a.subtype === "Link" && a.url).map(a => {
+    const [x1, y1, x2, y2] = base.convertToViewportRectangle(a.rect);
+    return { x: Math.min(x1, x2) / base.width, y: Math.min(y1, y2) / base.height, w: Math.abs(x2 - x1) / base.width, h: Math.abs(y2 - y1) / base.height, url: a.url };
+  });
+  drawBoxes();
+}
+function boxHtml(h, cls, label) {
+  return `<div class="box ${cls}" style="left:${h.x * 100}%;top:${h.y * 100}%;width:${h.w * 100}%;height:${h.h * 100}%">${label ? `<span>${esc(label)}</span>` : ""}</div>`;
+}
+function drawBoxes() {
+  const mine = ed.hots.filter(h => h.page_number === ed.page), pdfl = ed.pdfLinks[ed.page] || [];
+  $("edBoxes").innerHTML = pdfl.map(h => boxHtml(h, "pdf")).join("") +
+    mine.map(h => boxHtml(h, h.kind === "video" ? "vid" : "", h.kind === "video" ? "▶ Video" : "Link")).join("") +
+    (ed.draft ? boxHtml(ed.draft, "draft") : "");
+  $("edList").innerHTML = (mine.length || pdfl.length) ? mine.map(h => `<div><span>${h.kind === "video" ? "▶ " : "🔗 "}${esc(h.label || h.url)}</span><button class="btn danger small" data-del="${h.id}">Remove</button></div>`).join("") +
+    pdfl.map(h => `<div><span class="meta">From PDF: ${esc(h.url)}</span></div>`).join("") : `<p class="meta">Nothing clickable on this page yet.</p>`;
+  $("edList").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const { error } = await sb.from("hotspots").delete().eq("id", b.dataset.del);
+    if (error) return toast(error.message);
+    ed.hots = ed.hots.filter(h => h.id !== b.dataset.del); drawBoxes();
+  });
+}
+$("edPrev").onclick = () => showEdPage(ed.page - 1);
+$("edNext").onclick = () => showEdPage(ed.page + 1);
+(function dragToDraw() {
+  const box = $("pagebox"); let start = null;
+  const pt = (e) => { const r = box.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
+  box.addEventListener("pointerdown", (e) => { start = pt(e); box.setPointerCapture(e.pointerId); ed.draft = null; });
+  box.addEventListener("pointermove", (e) => { if (!start) return; const p = pt(e);
+    ed.draft = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; drawBoxes(); });
+  box.addEventListener("pointerup", () => { start = null;
+    if (!ed.draft || ed.draft.w < 0.015 || ed.draft.h < 0.01) { ed.draft = null; drawBoxes(); return; }
+    $("edForm").style.display = "block"; $("hUrl").value = ""; $("hLabel").value = ""; $("hStatus").textContent = ""; $("hUrl").focus(); });
+})();
+document.querySelectorAll('input[name=hk]').forEach(r => r.onchange = () => {
+  $("hUrlLbl").textContent = r.value === "video" && r.checked ? "Video address (YouTube, Vimeo or .mp4)" : "Web address";
+});
+$("hCancel").onclick = () => { ed.draft = null; $("edForm").style.display = "none"; drawBoxes(); };
+$("hSave").onclick = async () => {
+  let url = $("hUrl").value.trim();
+  if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+  const kind = document.querySelector('input[name=hk]:checked').value;
+  try { new URL(url); } catch (e) { $("hStatus").textContent = "Please enter a full web address."; return; }
+  if (kind === "video" && !videoEmbed(url)) { $("hStatus").textContent = "That doesn't look like a YouTube, Vimeo or .mp4 link."; return; }
+  const row = { issue_id: ed.issue.id, page_number: ed.page, ...ed.draft, kind, url, label: $("hLabel").value.trim() || null };
+  const { data, error } = await sb.from("hotspots").insert(row).select().single();
+  if (error) { $("hStatus").textContent = error.message; return; }
+  ed.hots.push(data); ed.draft = null; $("edForm").style.display = "none"; drawBoxes(); toast("Saved");
+};
+
+// ---------- stats ----------
+async function renderStats() {
+  await loadAll();
+  const tot = Object.values(stats).reduce((a, s) => { ["opens", "unique_visits", "page_views", "total_seconds", "link_clicks", "video_plays"].forEach(k => a[k] = (a[k] || 0) + Number(s[k] || 0)); return a; }, {});
+  const emails = Object.values(rcounts).reduce((a, r) => a + Number(r.unique_emails || 0), 0);
+  const rows = issues.map(i => { const s = stats[i.id] || {}, r = rcounts[i.id] || {};
+    return `<tr><td><b>${esc(i.title)}</b><div class="meta">${esc(pubOf(i).name || "")}</div></td>
+      <td class="n">${nf(s.opens)}</td><td class="n">${nf(s.unique_visits)}</td><td class="n">${nf(r.unique_emails)}</td><td class="n">${nf(s.page_views)}</td>
+      <td class="n">${mins(s.unique_visits ? s.total_seconds / s.unique_visits : 0)}</td><td class="n">${nf(s.link_clicks)}</td><td class="n">${nf(s.video_plays)}</td><td class="n">${nf(s.embedded_opens)}</td>
+      <td><button class="btn ghost small" data-detail="${i.id}">Details</button></td></tr>`; }).join("");
+  $("v-stats").innerHTML = `<div class="kpis">
+    <div class="kpi"><b>${nf(tot.opens)}</b><span>Issue opens</span></div>
+    <div class="kpi"><b>${nf(tot.unique_visits)}</b><span>Unique visits</span></div>
+    <div class="kpi"><b>${nf(emails)}</b><span>Emails collected</span></div>
+    <div class="kpi"><b>${nf(tot.page_views)}</b><span>Page views</span></div>
+    <div class="kpi"><b>${mins(tot.unique_visits ? tot.total_seconds / tot.unique_visits : 0)}</b><span>Avg. reading time</span></div>
+    <div class="kpi"><b>${nf(tot.link_clicks + tot.video_plays)}</b><span>Ad &amp; link clicks + video plays</span></div></div>
+    <div class="card" style="overflow:auto"><table><thead><tr><th>Issue</th><th class="n">Opens</th><th class="n">Unique visits</th><th class="n">Emails</th><th class="n">Page views</th><th class="n">Avg. time</th><th class="n">Link clicks</th><th class="n">Video plays</th><th class="n">Opens on other sites</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="10" class="meta">No issues yet.</td></tr>'}</tbody></table></div>
+    <div id="detail"></div>`;
+  $("v-stats").querySelectorAll("[data-detail]").forEach(b => b.onclick = () => statDetail(issues.find(i => i.id === b.dataset.detail)));
+}
+async function statDetail(i) {
+  const [l, p, hs] = await Promise.all([
+    sb.from("issue_top_links").select("*").eq("issue_id", i.id).order("clicks", { ascending: false }).limit(50),
+    sb.from("issue_page_stats").select("*").eq("issue_id", i.id).order("page_number"),
+    sb.from("hotspots").select("url,label").eq("issue_id", i.id)
+  ]);
+  const labels = Object.fromEntries((hs.data || []).filter(h => h.label).map(h => [h.url, h.label]));
+  const pages = p.data || []; const maxV = Math.max(1, ...pages.map(x => x.views));
+  $("detail").innerHTML = `<div class="card"><h3 style="margin-top:0">${esc(i.title)} — what readers clicked</h3>
+    <p class="meta">Use this report to show advertisers how many readers clicked their ad.</p>
+    <table><thead><tr><th>Type</th><th>Link / video</th><th class="n">Clicks</th></tr></thead><tbody>${
+      (l.data || []).map(x => `<tr><td>${x.kind === "video_play" ? "Video" : "Link"}</td><td style="word-break:break-all">${esc(labels[x.url] ? labels[x.url] + " — " : "")}${esc(x.url)}</td><td class="n">${nf(x.clicks)}</td></tr>`).join("") || '<tr><td colspan="3" class="meta">No clicks yet.</td></tr>'}</tbody></table>
+    <h3>Views per page</h3>
+    <div style="display:flex;align-items:flex-end;gap:2px;height:120px;overflow-x:auto">${pages.map(x => `<div title="Page ${x.page_number}: ${x.views} views, ${mins(x.seconds / Math.max(1, x.views))} avg" style="flex:1;min-width:6px;background:#c8102e;opacity:.8;height:${Math.max(3, x.views / maxV * 100)}%"></div>`).join("") || '<p class="meta">No page views yet.</p>'}</div>
+    <p class="meta">Hover a bar to see the page number, views and average time.</p></div>`;
+  $("detail").scrollIntoView({ behavior: "smooth" });
+}
+
+// ---------- email list ----------
+const PAGE = 500;
+async function loadReaders(from) {
+  const q = $("rq")?.value.trim() || "";
+  let req = sb.from("readers").select("email,name,consent,created_at,issue_id", { count: "exact" }).order("created_at", { ascending: false }).range(from, from + PAGE - 1);
+  if (q) req = req.ilike("email", `%${q}%`);
+  const { data, count, error } = await req;
+  if (error) { $("v-readers").innerHTML = `<p class="meta">${esc(error.message)}</p>`; return; }
+  const title = (id) => { const i = issues.find(x => x.id === id); return i ? `${pubOf(i).name || ""} — ${i.title}` : ""; };
+  $("v-readers").innerHTML = `<div class="row" style="justify-content:space-between;margin-bottom:12px;flex-wrap:wrap">
+      <div class="row"><input type="text" id="rq" placeholder="Search email…" value="${esc(q)}" style="width:260px"><button class="btn ghost small" id="rgo">Search</button></div>
+      <button class="btn" id="rcsv">Download all as CSV</button></div>
+    <div class="card" style="overflow:auto"><p class="meta" style="margin-top:0">${nf(count)} sign-ups ${q ? "matching" : "in total"}</p>
+    <table><thead><tr><th>Email</th><th>Name</th><th>Issue</th><th>Wants news</th><th>Date</th></tr></thead><tbody>${
+      (data || []).map(r => `<tr><td>${esc(r.email)}</td><td>${esc(r.name || "")}</td><td>${esc(title(r.issue_id))}</td><td>${r.consent ? "Yes" : "No"}</td><td>${new Date(r.created_at).toLocaleDateString("en-CA")}</td></tr>`).join("") || '<tr><td colspan="5" class="meta">No sign-ups yet.</td></tr>'}</tbody></table>
+    <div class="row" style="margin-top:12px">${from > 0 ? `<button class="btn ghost small" id="rprev">‹ Newer</button>` : ""}${from + PAGE < count ? `<button class="btn ghost small" id="rnext">Older ›</button>` : ""}</div></div>`;
+  $("rgo").onclick = () => loadReaders(0);
+  $("rq").onkeydown = (e) => { if (e.key === "Enter") loadReaders(0); };
+  if ($("rprev")) $("rprev").onclick = () => loadReaders(from - PAGE);
+  if ($("rnext")) $("rnext").onclick = () => loadReaders(from + PAGE);
+  $("rcsv").onclick = exportCsv;
+}
+async function exportCsv() {
+  toast("Preparing download…");
+  const all = []; for (let f = 0; ; f += 1000) {
+    const { data, error } = await sb.from("readers").select("email,name,consent,created_at,issue_id").order("created_at").range(f, f + 999);
+    if (error) return toast(error.message);
+    all.push(...data); if (data.length < 1000) break;
+  }
+  const cell = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+  const lines = [["Email", "Name", "Magazine", "Issue", "Wants news", "Signed up"].map(cell).join(",")].concat(all.map(r => {
+    const i = issues.find(x => x.id === r.issue_id) || {};
+    return [r.email, r.name, pubOf(i).name, i.title, r.consent ? "Yes" : "No", r.created_at.slice(0, 10)].map(cell).join(",");
+  }));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob(["﻿" + lines.join("\n")], { type: "text/csv" }));
+  a.download = `magazine-readers-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+}
+
+boot();
+</script>
+</body>
+</html>

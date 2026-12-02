@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magazines</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="./" id="siteName">CanadianSME <span>Magazines</span></a>
+</header>
+<section class="hero">
+  <h1>Read every issue, free.</h1>
+  <p>Digital editions of CanadianSME, She &amp; Success, Black Business, B2B Market Insights and Indigenous SME — stories, insight and resources for Canadian entrepreneurs.</p>
+</section>
+<nav class="tabs" id="tabs"></nav>
+<main id="lib"><p class="section empty">Loading magazines…</p></main>
+<footer class="foot">© <span id="yr"></span> CanadianSME Media Group</footer>
+
+<script src="vendor/supabase.js"></script>
+<script src="config.js"></script>
+<script src="common.js"></script>
+<script>
+document.getElementById("yr").textContent = new Date().getFullYear();
+document.title = MAG_CONFIG.SITE_NAME;
+let pubs = [], issues = [];
+const params = new URLSearchParams(location.search);
+let current = params.get("mag") || "all";
+
+async function load() {
+  const [p, i] = await Promise.all([
+    sb.from("publications").select("*").order("sort_order"),
+    sb.from("issues").select("id,slug,title,issue_date,cover_url,publication_id,created_at").eq("published", true)
+      .order("issue_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false })
+  ]);
+  if (p.error || i.error) { document.getElementById("lib").innerHTML = '<p class="section empty">Could not load magazines. Please refresh.</p>'; return; }
+  pubs = p.data; issues = i.data; render();
+}
+
+function render() {
+  const tabs = document.getElementById("tabs");
+  tabs.innerHTML = [`<button class="tab ${current === "all" ? "on" : ""}" data-s="all">All magazines</button>`]
+    .concat(pubs.map(p => `<button class="tab ${current === p.slug ? "on" : ""}" data-s="${esc(p.slug)}">${esc(p.name.replace(/ (Business |Small Business )?Magazine$/, ""))}</button>`)).join("");
+  tabs.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+    current = b.dataset.s;
+    history.replaceState(null, "", current === "all" ? "./" : "?mag=" + current);
+    render();
+  });
+  const show = pubs.filter(p => current === "all" || p.slug === current);
+  document.getElementById("lib").innerHTML = show.map(p => {
+    const list = issues.filter(i => i.publication_id === p.id);
+    if (current === "all" && !list.length) return "";
+    return `<section class="section">
+      <h2><i style="background:${esc(p.accent_color)}"></i>${esc(p.name)}</h2>
+      <p class="tag">${esc(p.tagline || "")}</p>
+      ${list.length ? `<div class="grid">${list.map(i => `
+        <a class="issue" href="read.html?issue=${encodeURIComponent(i.slug)}">
+          <div class="cover" style="background-image:url('${esc(i.cover_url || "")}')"></div>
+          <h3>${esc(i.title)}</h3><small>${esc(fmtDate(i.issue_date))}</small>
+        </a>`).join("")}</div>` : `<p class="empty">No issues published yet.</p>`}
+    </section>`;
+  }).join("") || '<p class="section empty">No issues published yet.</p>';
+}
+load();
+</script>
+</body>
+</html>
