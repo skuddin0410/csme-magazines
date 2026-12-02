@@ -5,7 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Magazine Admin</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="icon" type="image/png" href="assets/favicon-32.png"><link rel="apple-touch-icon" href="assets/roundel-180.png">
+<link rel="stylesheet" href="style.css?v=6">
 <style>
   body { background: #f5f4f0; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px 60px; }
@@ -61,7 +62,7 @@
 </head>
 <body>
 <div id="loginView" class="login" style="display:none">
-  <h1>Magazine Admin</h1>
+  <img src="assets/csme-logo.png" alt="CanadianSME Business Magazine" style="height:30px;margin-bottom:18px"><h1>Magazine Admin</h1>
   <p class="meta">Sign in to upload and manage issues.</p>
   <form id="loginForm">
     <label>Email</label><input type="email" id="lemail" required autocomplete="username">
@@ -72,7 +73,7 @@
 </div>
 
 <div id="appView" style="display:none">
-  <header class="top"><a class="brand" href="./" target="_blank">CanadianSME <span>Magazines</span> · Admin</a>
+  <header class="top"><a class="brand" href="./" target="_blank" style="display:flex;align-items:center;gap:12px"><img src="assets/csme-logo.png" alt="CanadianSME Business Magazine"><span style="color:var(--muted);font-family:var(--sans);font-size:14px;font-weight:500">Magazine admin</span></a>
     <div class="row"><span class="meta" id="who"></span><button class="btn ghost small" id="logout">Sign out</button></div></header>
   <div class="wrap">
     <div class="atabs">

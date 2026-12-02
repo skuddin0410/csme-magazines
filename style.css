@@ -1,6 +1,6 @@
 :root {
   --ink: #16161a; --muted: #6b6b76; --line: #e6e4df; --paper: #faf9f6; --card: #fff;
-  --accent: #c8102e; --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  --accent: #002364; --serif: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
   --sans: -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 }
 * { box-sizing: border-box; }
@@ -22,6 +22,7 @@ label { font-size: 13px; color: var(--muted); display: block; margin: 12px 0 5px
 .top { display: flex; align-items: center; justify-content: space-between; padding: 22px 5vw; border-bottom: 1px solid var(--line); background: #fff; }
 .brand { font-family: var(--serif); font-size: 24px; font-weight: 700; letter-spacing: -.01em; text-decoration: none; }
 .brand span { color: var(--accent); }
+.brand img { height: 30px; width: auto; display: block; }
 .hero { padding: 48px 5vw 18px; }
 .hero h1 { font-family: var(--serif); font-size: clamp(32px, 5vw, 54px); line-height: 1.05; margin: 0 0 10px; letter-spacing: -.02em; max-width: 14ch; }
 .hero p { color: var(--muted); margin: 0; max-width: 56ch; }
@@ -57,7 +58,7 @@ body.reader { background: #1c1c21; color: #f1f0ec; height: 100vh; overflow: hidd
 .page .ploading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 13px; background: #f4f3ef; }
 .hots { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
 .hot { position: absolute; pointer-events: auto; display: block; border-radius: 3px; cursor: pointer; border: 0; padding: 0; background: transparent; }
-.hot:hover { background: rgba(200, 16, 46, .12); outline: 2px solid rgba(200, 16, 46, .55); }
+.hot:hover { background: rgba(0, 79, 184, .12); outline: 2px solid rgba(0, 79, 184, .6); }
 .hot.video::after { content: "▶"; position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 46px; height: 46px; border-radius: 50%;
   background: rgba(0,0,0,.62); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 18px; padding-left: 3px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 .nav { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 64px; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: #fff; font-size: 26px; cursor: pointer; z-index: 10; }
