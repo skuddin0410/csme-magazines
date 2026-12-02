@@ -41,7 +41,7 @@ async function load() {
 function render() {
   const tabs = document.getElementById("tabs");
   tabs.innerHTML = [`<button class="tab ${current === "all" ? "on" : ""}" data-s="all">All magazines</button>`]
-    .concat(pubs.map(p => `<button class="tab ${current === p.slug ? "on" : ""}" data-s="${esc(p.slug)}">${esc(p.name.replace(/ (Business |Small Business )?Magazine$/, ""))}</button>`)).join("");
+    .concat(pubs.map(p => `<button class="tab ${current === p.slug ? "on" : ""}" data-s="${esc(p.slug)}">${esc(p.name.replace(/ Magazine$/, "").replace(/ Small Business$/, "").replace(/^She & Success Business$/, "She & Success"))}</button>`)).join("");
   tabs.querySelectorAll(".tab").forEach(b => b.onclick = () => {
     current = b.dataset.s;
     history.replaceState(null, "", current === "all" ? "./" : "?mag=" + current);
