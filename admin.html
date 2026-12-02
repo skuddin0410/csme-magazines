@@ -38,6 +38,14 @@
   .panel h2 { font-family: var(--serif); margin: 0 0 4px; }
   .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--ink); }
   .status { font-size: 14px; color: var(--muted); margin-top: 12px; min-height: 20px; }
+  .drop { display: block; margin: 6px 0 0; border: 2px dashed #c9c2b8; border-radius: 10px; background: #fbfaf6; padding: 26px 18px; text-align: center; cursor: pointer; transition: background .15s, border-color .15s; color: var(--ink); }
+  .drop:hover, .drop.over { border-color: #004FB8; background: #eef4fd; }
+  .drop .dicon { font-size: 26px; line-height: 1; margin-bottom: 8px; }
+  .drop b { display: block; font-size: 15px; margin-bottom: 4px; }
+  .drop .dsub { font-size: 13px; color: var(--muted); }
+  .drop .dfile { margin-top: 10px; font-size: 14px; color: #1d6b2c; font-weight: 600; word-break: break-all; }
+  .drop .dfile.bad { color: #b42318; }
+  .drop input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   .editor { display: grid; grid-template-columns: 1fr 320px 118px; gap: 20px; margin-top: 16px; }
   .edthumbs { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 190px); overflow-y: auto; align-items: center; }
   .box.page { border-color: #1f7a4d; background: rgba(31,122,77,.13); } .box.page span { background: #1f7a4d; }
@@ -96,7 +104,9 @@
     <label>Issue title</label><input type="text" id="nTitle" required placeholder="e.g. December 2026 – Small Business Awards Edition">
     <label>Issue date</label><input type="date" id="nDate">
     <label>Short description (optional)</label><textarea id="nDesc" rows="2"></textarea>
-    <label>PDF file</label><input type="file" id="nFile" accept="application/pdf" required>
+    <label>PDF file</label>
+    <label class="drop" data-drop="nFile"><input type="file" id="nFile" accept="application/pdf">
+      <div class="dicon">⇪</div><b>Drag &amp; drop your PDF here</b><span class="dsub">or click to choose a file</span><div class="dfile"></div></label>
     <div class="check"><input type="checkbox" id="nEmail" checked> Ask readers for their email before reading</div>
     <div class="check"><input type="checkbox" id="nPublish"> Publish now (readers can open it)</div>
     <div class="check"><input type="checkbox" id="nUnlisted"> Hidden from the library (only people with the link can read it)</div>
@@ -138,7 +148,8 @@
   <div class="card" style="margin-top:18px;background:#fbfaf6">
     <b>Replace the PDF</b>
     <p class="meta" style="margin:4px 0 0">Upload a corrected or longer version. Your links, videos and stats stay. The link to the issue stays the same.</p>
-    <input type="file" id="eFile" accept="application/pdf" style="margin-top:10px">
+    <div style="margin-top:10px"><label class="drop" data-drop="eFile"><input type="file" id="eFile" accept="application/pdf">
+      <div class="dicon">⇪</div><b>Drag &amp; drop your PDF here</b><span class="dsub">or click to choose a file</span><div class="dfile"></div></label></div>
     <div style="margin-top:10px"><button class="btn small" id="eReplace" type="button">Upload new PDF</button></div>
     <div class="status" id="rStatus"></div>
   </div>
@@ -186,6 +197,33 @@ let pubs = [], issues = [], stats = {}, rcounts = {};
 function toast(t) { const el = $("toast"); el.textContent = t; el.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", 2400); }
 document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => b.closest(".overlay").classList.remove("on"));
 document.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { try { await navigator.clipboard.writeText($(b.dataset.copy).textContent); toast("Copied"); } catch (e) { prompt("Copy:", $(b.dataset.copy).textContent); } });
+// ---------- drag & drop PDF boxes ----------
+function showPicked(zone) {
+  const f = zone.querySelector("input").files[0], out = zone.querySelector(".dfile");
+  out.classList.remove("bad");
+  if (!f) { out.textContent = ""; return; }
+  const ok = f.type === "application/pdf" || /\.pdf$/i.test(f.name);
+  out.classList.toggle("bad", !ok);
+  if (ok) { const st = $(zone.dataset.drop === "nFile" ? "nStatus" : "rStatus"); if (st && /PDF/.test(st.textContent)) st.textContent = ""; }
+  const size = f.size >= 1048576 ? (f.size / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(f.size / 1024)) + " KB";
+  out.textContent = ok ? `✓ ${f.name} (${size})` : `✕ ${f.name} is not a PDF — please choose a PDF file`;
+}
+document.querySelectorAll(".drop").forEach(zone => {
+  const input = zone.querySelector("input");
+  input.addEventListener("change", () => showPicked(zone));
+  ["dragenter", "dragover"].forEach(ev => zone.addEventListener(ev, (e) => { e.preventDefault(); zone.classList.add("over"); }));
+  ["dragleave", "dragend"].forEach(ev => zone.addEventListener(ev, () => zone.classList.remove("over")));
+  zone.addEventListener("drop", (e) => {
+    e.preventDefault(); zone.classList.remove("over");
+    const f = e.dataTransfer.files && e.dataTransfer.files[0]; if (!f) return;
+    const dt = new DataTransfer(); dt.items.add(f); input.files = dt.files;
+    showPicked(zone);
+  });
+});
+// stop the browser opening a PDF that is dropped just outside a box
+["dragover", "drop"].forEach(ev => window.addEventListener(ev, (e) => { if (!e.target.closest || !e.target.closest(".drop")) e.preventDefault(); }));
+const isPdf = (f) => f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+
 const slugify = (s) => s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
 const nf = (n) => Number(n || 0).toLocaleString("en-CA");
 const mins = (s) => { s = Math.round(s || 0); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };
@@ -301,7 +339,7 @@ function openEdit(i) {
   $("eCsTitle").value = i.cover_story_title || ""; $("eCsText").value = i.cover_story_text || ""; $("eFeatured").checked = !!i.featured;
   $("eTopics").innerHTML = ["Leadership", "Finance", "Technology", "Marketing", "Growth"].map(t => `<label><input type="checkbox" value="${t}" ${(i.topics || []).includes(t) ? "checked" : ""}> ${t}</label>`).join("");
   $("ePublished").checked = i.published; $("eEmail").checked = i.requires_email; $("eUnlisted").checked = i.unlisted; $("eDownload").checked = i.allow_download;
-  $("eStatus").textContent = ""; $("rStatus").textContent = ""; $("eFile").value = ""; $("eReplace").disabled = false;
+  $("eStatus").textContent = ""; $("rStatus").textContent = ""; $("eFile").value = ""; showPicked(document.querySelector('[data-drop="eFile"]')); $("eReplace").disabled = false;
   $("editOv").classList.add("on");
 }
 $("editForm").onsubmit = async (e) => {
@@ -319,7 +357,8 @@ $("editForm").onsubmit = async (e) => {
 };
 $("eReplace").onclick = async () => {
   const file = $("eFile").files[0], i = editing;
-  if (!file) { $("rStatus").textContent = "Choose the new PDF file first."; return; }
+  if (!file) { $("rStatus").textContent = "Drag in or choose the new PDF file first."; return; }
+  if (!isPdf(file)) { $("rStatus").textContent = "That file is not a PDF. Please choose a PDF."; return; }
   const st = (t) => $("rStatus").textContent = t;
   $("eReplace").disabled = true;
   try {
@@ -348,13 +387,14 @@ $("eReplace").onclick = async () => {
 
 function openNew() {
   $("nPub").innerHTML = pubs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-  $("newForm").reset(); $("nEmail").checked = true; $("nStatus").textContent = ""; $("nGo").disabled = false;
+  $("newForm").reset(); document.querySelectorAll('.drop .dfile').forEach(d => d.textContent = ""); $("nEmail").checked = true; $("nStatus").textContent = ""; $("nGo").disabled = false;
   $("newOv").classList.add("on");
 }
 $("newForm").onsubmit = async (e) => {
   e.preventDefault();
   const file = $("nFile").files[0];
-  if (!file) return;
+  if (!file) { $("nStatus").textContent = "Please drag in or choose the PDF file."; return; }
+  if (!isPdf(file)) { $("nStatus").textContent = "That file is not a PDF. Please choose a PDF."; return; }
   const st = (t) => $("nStatus").textContent = t;
   $("nGo").disabled = true;
   try {
