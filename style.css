@@ -68,15 +68,15 @@ body.reader { background: #1c1c21; color: #f1f0ec; height: 100vh; overflow: hidd
 
 .gate { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; padding: 20px;
   background: rgba(15,15,18,.72); backdrop-filter: blur(6px); }
-.gatebox { background: #fff; color: var(--ink); width: min(820px, 100%); border-radius: 14px; overflow: hidden; display: grid; grid-template-columns: 300px 1fr; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
-.gatebox .gcover { background: #eee center/cover no-repeat; min-height: 380px; }
+.gatebox { background: #fff; color: var(--ink); width: min(860px, 100%); border-radius: 14px; overflow: hidden; display: grid; grid-template-columns: 330px 1fr; box-shadow: 0 30px 80px rgba(0,0,0,.5); }
+.gatebox .gcover { background: #1c1c21 center/contain no-repeat; background-origin: content-box; padding: 18px; min-height: 420px; }
 .gatebox form { padding: 32px; }
 .gatebox h2 { font-family: var(--serif); font-size: 28px; margin: 4px 0 6px; line-height: 1.1; }
 .gatebox .kicker { font-size: 12px; text-transform: uppercase; letter-spacing: .08em; color: var(--accent); font-weight: 700; }
 .gatebox p { color: var(--muted); margin: 0 0 6px; font-size: 14px; }
 .gatebox .consent { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 14px 0 18px; }
 .gatebox .err { color: #b42318; font-size: 13px; min-height: 18px; margin-top: 8px; }
-@media (max-width: 680px) { .rbar { gap: 6px; padding: 8px 10px; } .rbar .title small, #shareBtn { display: none; } .pcount { min-width: 54px; } .gatebox { grid-template-columns: 1fr; } .gatebox .gcover { min-height: 180px; } .stage { padding: 8px 6px; } .nav { display: none; } }
+@media (max-width: 680px) { .rbar { gap: 6px; padding: 8px 10px; } .rbar .title small, #shareBtn { display: none; } .pcount { min-width: 54px; } .gatebox { grid-template-columns: 1fr; } .gatebox .gcover { min-height: 260px; padding: 14px; } .stage { padding: 8px 6px; } .nav { display: none; } }
 
 .modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; padding: 24px; }
 .modal.on { display: flex; }
