@@ -62,6 +62,11 @@
     const io = new IntersectionObserver((entries) => entries.forEach(async (en) => {
       if (!en.isIntersecting) return;
       const el = en.target; io.unobserve(el);
+      if (opts.urls) {
+        const im = new Image(); im.src = opts.urls[+el.dataset.n - 1]; im.alt = ""; im.style.width = width + "px"; im.style.display = "block"; im.decoding = "async";
+        im.onload = () => el.querySelector(".th-img")?.replaceWith(im);
+        return;
+      }
       try {
         const page = await pdf.getPage(+el.dataset.n);
         const v = page.getViewport({ scale: 1 });
@@ -71,7 +76,8 @@
         el.querySelector(".th-img").replaceWith(c);
       } catch (e) {}
     }), { root: container, rootMargin: "400px" });
-    for (let n = 1; n <= pdf.numPages; n++) {
+    const total = opts.count || pdf.numPages;
+    for (let n = 1; n <= total; n++) {
       const el = document.createElement("button");
       el.type = "button"; el.className = "thumb"; el.dataset.n = n;
       el.innerHTML = `<div class="th-img" style="width:${width}px;aspect-ratio:${1 / aspect}"></div><span class="th-n">${n}</span><span class="th-badge"></span>`;

@@ -190,7 +190,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="vendor/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="common.js?v=5"></script>
+<script src="common.js?v=6"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let pubs = [], issues = [], stats = {}, rcounts = {};
@@ -268,18 +268,24 @@ const pubOf = (i) => pubs.find(p => p.id === i.publication_id) || {};
 
 // ---------- issues ----------
 function renderIssues() {
-  const html = [`<div class="row" style="justify-content:space-between;margin-bottom:14px"><h2 style="font-family:var(--serif);margin:0">Issues</h2><button class="btn" id="newBtn">+ Upload new issue</button></div>`];
+  const slow = issues.filter(i => !i.pages_ready && i.pdf_path);
+  const html = [`<div class="row" style="justify-content:space-between;margin-bottom:14px;flex-wrap:wrap"><h2 style="font-family:var(--serif);margin:0">Issues</h2>
+    <div class="row">${slow.length ? `<button class="btn ghost" id="speedAll" ${speed.running ? "disabled" : ""}>⚡ Speed up all issues (${slow.length} left)</button>` : `<span class="pill">⚡ All issues load fast</span>`}<button class="btn" id="newBtn">+ Upload new issue</button></div></div>`,
+    `<div class="card" id="speedCard" style="display:${speed.running ? "block" : "none"}"><b>Speeding up issues…</b> <span class="meta">Keep this page open. You can keep working in another tab.</span>
+      <div style="background:#eee;border-radius:99px;height:8px;margin:10px 0;overflow:hidden"><div id="speedBar" style="height:100%;width:0;background:#004FB8;transition:width .3s"></div></div>
+      <div class="meta" id="speedTxt"></div><div style="margin-top:8px"><button class="btn ghost small" id="speedStop">Pause</button></div></div>`];
   pubs.forEach(p => {
     const list = issues.filter(i => i.publication_id === p.id);
     html.push(`<div class="card"><b>${esc(p.name)}</b> <span class="meta">· ${list.length} issue${list.length === 1 ? "" : "s"}</span><div class="ilist">${
       list.length ? list.map(i => { const st = stats[i.id] || {}, rc = rcounts[i.id] || {};
         return `<div class="item"><div class="thumb" style="background-image:url('${esc(i.cover_url || "")}')"></div>
         <div><h4>${esc(i.title)}</h4>
-          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>${i.featured ? '<span class="pill">Featured</span>' : ""}${i.unlisted ? '<span class="pill off">Hidden from library</span>' : ""}${i.allow_download ? '<span class="pill off">Download on</span>' : ""}
+          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>${i.featured ? '<span class="pill">Featured</span>' : ""}${i.unlisted ? '<span class="pill off">Hidden from library</span>' : ""}${i.allow_download ? '<span class="pill off">Download on</span>' : ""}${i.pages_ready ? '<span class="pill">⚡ Fast</span>' : '<span class="pill off" title="Readers wait for the full PDF. Click “Speed up”.">Slow to open</span>'}
           ${esc(fmtDate(i.issue_date))} · ${i.page_count || "?"} pages · ${nf(st.opens)} opens · ${nf(rc.unique_emails)} emails</div></div>
         <div class="acts">
           <button class="btn small" data-a="edit" data-id="${i.id}">Links &amp; videos</button>
           <button class="btn ghost small" data-a="info" data-id="${i.id}">Edit / replace PDF</button>
+          ${i.pages_ready ? "" : `<button class="btn ghost small" data-a="speed" data-id="${i.id}" ${speed.running ? "disabled" : ""}>⚡ Speed up</button>`}
           <button class="btn ghost small" data-a="pub" data-id="${i.id}">${i.published ? "Unpublish" : "Publish"}</button>
           <button class="btn ghost small" data-a="gate" data-id="${i.id}">${i.requires_email ? "Make open" : "Require email"}</button>
           <button class="btn ghost small" data-a="share" data-id="${i.id}">Share / embed</button>
@@ -289,6 +295,8 @@ function renderIssues() {
   });
   $("v-issues").innerHTML = html.join("");
   $("newBtn").onclick = openNew;
+  if ($("speedAll")) $("speedAll").onclick = () => speedUp(issues.filter(i => !i.pages_ready && i.pdf_path));
+  if ($("speedStop")) $("speedStop").onclick = () => { speed.stop = true; $("speedTxt").textContent = "Pausing after this page…"; };
   $("v-issues").querySelectorAll("[data-a]").forEach(b => b.onclick = () => issueAction(b.dataset.a, issues.find(i => i.id === b.dataset.id)));
 }
 
@@ -307,6 +315,7 @@ async function issueAction(a, i) {
     if (!i.published) toast("Note: this issue is still a draft — publish it so readers can open it.");
   }
   if (a === "edit") openEditor(i);
+  if (a === "speed") speedUp([i]);
   if (a === "info") openEdit(i);
   if (a === "del") {
     if (!confirm(`Delete "${i.title}"? This removes the issue, its PDF, links and stats. This cannot be undone.`)) return;
@@ -329,6 +338,69 @@ async function readPdfFile(file) {
   return { doc, v1, coverBlob };
 }
 const tooBig = (m) => /size|exceed|large/i.test(m) ? "The PDF is larger than the 500 MB upload limit. Please compress it and try again." : m;
+
+// ---------- fast page pictures ----------
+// Each page is saved as a light web picture (plus a tiny thumbnail) so readers
+// only download the pages they look at, instead of the whole print PDF.
+const PAGE_W = 1400, THUMB_W = 160;
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, "image/jpeg", q));
+async function makePages(issueId, doc, progress) {
+  await sb.from("issues").update({ pages_ready: false }).eq("id", issueId);
+  const links = {}, uploads = [];
+  const put = (path, blob) => sb.storage.from("issue-pages").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" })
+    .then(r => { if (r.error) throw new Error(r.error.message); });
+  for (let n = 1; n <= doc.numPages; n++) {
+    if (speed.stop) throw new Error("paused");
+    const page = await doc.getPage(n);
+    const base = page.getViewport({ scale: 1 });
+    const vp = page.getViewport({ scale: PAGE_W / base.width });
+    const cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+    const ctx = cv.getContext("2d"); ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, cv.width, cv.height);
+    await page.render({ canvasContext: ctx, viewport: vp }).promise;
+    const tc = document.createElement("canvas"); tc.width = THUMB_W; tc.height = Math.round(THUMB_W * cv.height / cv.width);
+    tc.getContext("2d").drawImage(cv, 0, 0, tc.width, tc.height);
+    const [big, small] = await Promise.all([toBlob(cv, 0.82), toBlob(tc, 0.75)]);
+    const l = (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x);
+    if (l.length) links[n] = l;
+    page.cleanup();
+    uploads.push(put(`${issueId}/${n}.jpg`, big), put(`${issueId}/t${n}.jpg`, small));
+    if (uploads.length >= 6) await Promise.all(uploads.splice(0));
+    progress && progress(n, doc.numPages);
+  }
+  await Promise.all(uploads);
+  const { error } = await sb.from("issues").update({ pages_ready: true, pdf_links: links }).eq("id", issueId);
+  if (error) throw new Error(error.message);
+  return links;
+}
+const speed = { running: false, stop: false };
+async function speedUp(list) {
+  if (speed.running || !list.length) return;
+  speed.running = true; speed.stop = false; renderIssues();
+  const total = list.length; let done = 0, failed = [];
+  const bar = () => $("speedBar"), txt = (t) => { if ($("speedTxt")) $("speedTxt").textContent = t; };
+  for (const i of list) {
+    if (speed.stop) break;
+    try {
+      txt(`Issue ${done + 1} of ${total}: ${i.title} — downloading the PDF…`);
+      const { data: signed, error } = await sb.storage.from("issue-pdfs").createSignedUrl(i.pdf_path, 3600);
+      if (error) throw new Error(error.message);
+      const doc = await pdfjsLib.getDocument({ url: signed.signedUrl }).promise;
+      await makePages(i.id, doc, (n, N) => {
+        txt(`Issue ${done + 1} of ${total}: ${i.title} — page ${n} of ${N}`);
+        if (bar()) bar().style.width = ((done + n / N) / total * 100).toFixed(1) + "%";
+      });
+      doc.destroy(); i.pages_ready = true; done++;
+    } catch (e) {
+      if (e.message === "paused") break;
+      failed.push(i.title); done++;
+    }
+  }
+  speed.running = false;
+  await loadAll();
+  const left = issues.filter(x => !x.pages_ready && x.pdf_path).length;
+  toast(speed.stop ? `Paused. ${left} issue(s) still to speed up.` : failed.length ? `Done, but ${failed.length} issue(s) had a problem: ${failed.join(", ")}` : "All done — these issues now open fast.");
+  speed.stop = false;
+}
 
 // ---------- edit an issue ----------
 let editing = null;
@@ -372,13 +444,15 @@ $("eReplace").onclick = async () => {
     if (cu.error) throw new Error(cu.error.message);
     const coverUrl = sb.storage.from("covers").getPublicUrl(coverPath).data.publicUrl;
     const oldPdf = i.pdf_path, oldCover = (i.cover_url || "").split("/covers/")[1];
-    const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height };
+    const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height, pages_ready: false, pdf_links: null };
     const { error } = await sb.from("issues").update(patch).eq("id", i.id);
     if (error) throw new Error(error.message);
     if (oldPdf) await sb.storage.from("issue-pdfs").remove([oldPdf]);
     if (oldCover) await sb.storage.from("covers").remove([decodeURIComponent(oldCover.split("?")[0])]);
     Object.assign(i, patch);
     const { data: hs } = await sb.from("hotspots").select("page_number").eq("issue_id", i.id).gt("page_number", doc.numPages);
+    await makePages(i.id, doc, (n, N) => st(`Making fast-loading pages: ${n} of ${N} — please keep this page open…`));
+    i.pages_ready = true;
     st(`Done! The new PDF has ${doc.numPages} pages.` + (hs && hs.length ? ` Note: ${hs.length} link(s) were on pages that no longer exist — open "Links & videos" to check them.` : " Your links and videos are kept — open \"Links & videos\" to check they still sit in the right place."));
     renderIssues(); toast("PDF replaced");
   } catch (err) { st("Problem: " + err.message); }
@@ -416,6 +490,8 @@ $("newForm").onsubmit = async (e) => {
       page_width: v1.width, page_height: v1.height, requires_email: $("nEmail").checked, published: $("nPublish").checked,
       unlisted: $("nUnlisted").checked, allow_download: $("nDownload").checked });
     if (error) throw new Error(error.message);
+    st("Making fast-loading pages…");
+    await makePages(id, doc, (n, N) => st(`Making fast-loading pages: ${n} of ${N} — please keep this page open…`));
     st("Done!"); $("newOv").classList.remove("on"); toast("Issue uploaded"); await loadAll();
   } catch (err) { st("Problem: " + err.message); $("nGo").disabled = false; }
 };

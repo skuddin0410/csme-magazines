@@ -64,7 +64,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/page-flip.browser.js"></script>
 <script src="config.js"></script>
-<script src="common.js?v=5"></script>
+<script src="common.js?v=6"></script>
 <script>
 const C = MAG_CONFIG;
 const params = new URLSearchParams(location.search);
@@ -76,7 +76,7 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { ret
 let sessionId; try { sessionId = sessionStorage.getItem("mag_sid"); } catch (e) {}
 if (!sessionId) { sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); try { sessionStorage.setItem("mag_sid", sessionId); } catch (e) {} }
 
-let issue, pdf, flip, pageCount = 0, aspect = 11 / 8.5, pdfUrl = "", strip = null;
+let issue, pdf, flip, pageCount = 0, aspect = 11 / 8.5, pdfUrl = "", strip = null, pageUrls = null, thumbUrls = null;
 const rendered = {}, hotsByPage = {}, pdfLinksByPage = {};
 let readerEmail = store.get("mag_reader_email");
 
@@ -102,7 +102,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ---------- start ----------
 async function start() {
   if (!slug) { $("msg").textContent = "No issue selected."; return; }
-  const { data, error } = await sb.from("issues").select("id,slug,title,description,issue_date,cover_url,requires_email,allow_download,page_count,page_width,page_height,publications(name,slug,accent_color)")
+  const { data, error } = await sb.from("issues").select("id,slug,title,description,issue_date,cover_url,requires_email,allow_download,page_count,page_width,page_height,pdf_links,publications(name,slug,accent_color)")
     .eq("slug", slug).eq("published", true).maybeSingle();
   if (error || !data) { $("msg").textContent = "Sorry, this issue could not be found."; return; }
   issue = data;
@@ -148,11 +148,22 @@ async function openIssue(email, name, consent) {
     else $("msg").textContent = out.error || "Could not open this issue.";
     return false;
   }
-  loadPdf(out.url);
+  if (out.pages && out.pages.length) { thumbUrls = out.thumbs || null; loadImages(out.url, out.pages); } else loadPdf(out.url);
   return true;
 }
 
 // ---------- the book ----------
+// Fast mode: ready-made page pictures (only the pages being read are downloaded)
+function loadImages(url, pages) {
+  pdfUrl = url; pageUrls = pages; pageCount = pages.length;
+  if (issue.pdf_links) Object.entries(issue.pdf_links).forEach(([n, l]) => { pdfLinksByPage[n] = l; });
+  for (let n = 1; n <= pageCount; n++) if (!pdfLinksByPage[n]) pdfLinksByPage[n] = [];
+  $("rfoot").style.display = "flex";
+  $("slider").max = pageCount;
+  if (issue.allow_download) $("dlBtn").style.display = "";
+  buildBook();
+  track("open");
+}
 async function loadPdf(url) {
   pdfUrl = url;
   try {
@@ -229,6 +240,22 @@ function onFlip() {
 }
 
 async function renderPage(n, forZoom) {
+  if (pageUrls) {
+    const src = pageUrls[n - 1];
+    if (forZoom) return src;
+    if (rendered[n]) return rendered[n];
+    rendered[n] = new Promise((resolve) => {
+      const img = new Image(); img.className = "pimg"; img.alt = `Page ${n}`; img.draggable = false; img.decoding = "async";
+      img.onload = () => {
+        const el = document.querySelector(`.page[data-n="${n}"]`);
+        if (el) { el.querySelector(".ploading")?.replaceWith(img); fillHots(el.querySelector(".hots"), n); if (viewPages.includes(n)) syncInlineVideos(viewPages); }
+        resolve(src);
+      };
+      img.onerror = () => { delete rendered[n]; resolve(src); };
+      img.src = src;
+    });
+    return rendered[n];
+  }
   if (!forZoom && rendered[n]) return rendered[n];
   const job = (async () => {
     const page = await pdf.getPage(n);
@@ -327,7 +354,7 @@ async function openZoom(n) {
   const src = await renderPage(zoomPage, true);
   $("zimg").src = src; fillHots($("zhots"), zoomPage, true);
 }
-$("zoomBtn").onclick = () => pdf && openZoom(visiblePages()[0]);
+$("zoomBtn").onclick = () => (pdf || pageUrls) && openZoom(visiblePages()[0]);
 $("zclose").onclick = () => $("zoom").classList.remove("on");
 $("zprev").onclick = () => openZoom(zoomPage - 1);
 $("znext").onclick = () => openZoom(zoomPage + 1);
@@ -340,7 +367,7 @@ $("slider").oninput = () => { $("sliderLbl").textContent = "Page " + $("slider")
 $("slider").onchange = () => goTo(+$("slider").value);
 $("pagesBtn").onclick = () => {
   const d = $("drawer"); d.classList.toggle("on");
-  if (d.classList.contains("on") && !strip) { strip = thumbStrip(d, pdf, { width: 64, aspect, onPick: (n) => goTo(n) }); }
+  if (d.classList.contains("on") && !strip) { strip = thumbStrip(d, pdf, { width: 64, aspect, urls: thumbUrls || pageUrls, count: pageCount, onPick: (n) => goTo(n) }); }
   if (strip) strip.setActive(visiblePages());
   resizeBook();
 };
