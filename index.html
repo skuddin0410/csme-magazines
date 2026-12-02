@@ -3,65 +3,307 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Magazines</title>
-<link rel="stylesheet" href="style.css?v=4">
+<title>CanadianSME Magazines</title>
+<meta name="description" content="Digital editions of CanadianSME, She & Success, Black Business, B2B Market Insights and Indigenous SME Business magazines.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,600;8..60,700&display=swap" rel="stylesheet">
+<style>
+  :root { --red: #b3172f; --red-dark: #96112a; --pink: #fbe7e9; --ink: #17171b; --muted: #5f5f68; --line: #e7e2dc; --bg: #faf7f4; --card: #fff;
+    --serif: "Source Serif 4", Georgia, serif; --sans: Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+  a { color: inherit; text-decoration: none; }
+  button, input { font: inherit; }
+  svg { width: 18px; height: 18px; flex: none; }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 0 40px; }
+
+  /* header */
+  header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 30; }
+  .hbar { display: flex; align-items: center; gap: 28px; height: 56px; }
+  .logo { font-family: var(--serif); font-weight: 700; font-size: 27px; letter-spacing: -.01em; white-space: nowrap; }
+  .logo span { color: var(--red); }
+  .vsep { width: 1px; height: 30px; background: var(--line); }
+  nav.main { display: flex; gap: 6px; align-items: stretch; height: 100%; }
+  nav.main > a, nav.main > .dd > button { display: flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 15px; font-weight: 500; border: 0; background: none; cursor: pointer; height: 100%; border-bottom: 2px solid transparent; color: var(--ink); }
+  nav.main > a.on { color: var(--red); border-bottom-color: var(--red); }
+  nav.main > a:hover, nav.main > .dd > button:hover { color: var(--red); }
+  .dd { position: relative; height: 100%; }
+  .ddmenu { position: absolute; top: 100%; left: 0; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 30px rgba(0,0,0,.1); padding: 6px; min-width: 190px; display: none; }
+  .dd.open .ddmenu { display: block; }
+  .ddmenu button { display: flex; width: 100%; gap: 10px; align-items: center; padding: 9px 10px; border: 0; background: none; cursor: pointer; border-radius: 6px; font-size: 14px; text-align: left; }
+  .ddmenu button:hover { background: var(--pink); color: var(--red); }
+  .search { flex: 1; max-width: 350px; margin-left: auto; position: relative; }
+  .search input { width: 100%; height: 36px; border: 1px solid #d8d3cc; border-radius: 6px; padding: 0 12px 0 38px; font-size: 14px; background: #fff; }
+  .search input:focus { outline: 2px solid var(--red); outline-offset: -1px; }
+  .search svg { position: absolute; left: 12px; top: 9px; color: #555; }
+  .hbtn { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 6px; font-size: 14px; font-weight: 600; cursor: pointer; border: 0; white-space: nowrap; }
+  .hbtn.solid { background: var(--red); color: #fff; }
+  .hbtn.solid:hover { background: var(--red-dark); }
+  .hbtn .n { background: rgba(255,255,255,.25); border-radius: 999px; padding: 0 7px; font-size: 12px; }
+
+  /* hero */
+  .hero { padding: 22px 0 18px; }
+  .hero h1 { font-family: var(--serif); font-size: clamp(34px, 4.2vw, 54px); line-height: 1.05; margin: 0 0 8px; letter-spacing: -.015em; }
+  .hero p { color: var(--muted); margin: 0; font-size: 16px; }
+  .pills { display: flex; gap: 22px; flex-wrap: wrap; margin-top: 20px; }
+  .pill { border: 1px solid #d6d0c9; background: #fff; color: var(--ink); padding: 7px 22px; border-radius: 999px; font-size: 15px; font-weight: 500; cursor: pointer; }
+  .pill:hover { border-color: var(--red); color: var(--red); }
+  .pill.on { background: var(--red); border-color: var(--red); color: #fff; }
+  hr.sep { border: 0; border-top: 1px solid var(--line); margin: 0; }
+
+  /* featured + popular */
+  .top { display: grid; grid-template-columns: 1fr 1px 552px; gap: 40px; padding: 22px 0 24px; }
+  .top .vline { background: var(--line); margin: 8px 0; }
+  .feat { display: grid; grid-template-columns: 282px 1fr; gap: 44px; align-items: start; padding-left: 34px; }
+  .feat .cover { aspect-ratio: 8.5/11; border-radius: 3px; background: #ddd center/cover; box-shadow: 0 2px 4px rgba(0,0,0,.08), 0 18px 34px -14px rgba(0,0,0,.45); display: block; }
+  .chip { display: inline-block; background: var(--pink); color: var(--red); font-weight: 600; font-size: 13px; padding: 5px 12px; border-radius: 6px; letter-spacing: .02em; }
+  .chip.up { text-transform: uppercase; font-size: 14px; }
+  .feat h2 { font-family: var(--serif); font-size: clamp(30px, 2.8vw, 40px); line-height: 1.05; margin: 18px 0 8px; }
+  .feat .ed { color: var(--muted); font-size: 18px; margin: 0 0 24px; }
+  .feat .cs { color: var(--red); font-weight: 600; font-size: 15px; text-transform: uppercase; letter-spacing: .02em; }
+  .feat h3 { font-family: var(--serif); font-size: 25px; margin: 4px 0 6px; }
+  .feat .cst { color: var(--muted); font-size: 16px; line-height: 1.4; margin: 0 0 18px; max-width: 46ch; }
+  .actions { display: flex; gap: 18px; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; height: 42px; padding: 0 30px; border-radius: 5px; font-size: 16px; font-weight: 500; cursor: pointer; border: 1px solid var(--red); }
+  .btn.solid { background: var(--red); color: #fff; } .btn.solid:hover { background: var(--red-dark); }
+  .btn.line { background: #fff; color: var(--ink); border-color: var(--red); } .btn.line:hover { background: var(--pink); }
+  .btn.small { height: 30px; padding: 0 10px; font-size: 13px; gap: 6px; }
+  .btn.small svg { width: 15px; height: 15px; }
+  .sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .sechead h2 { font-family: var(--serif); font-size: 33px; margin: 0; letter-spacing: -.01em; }
+  .more { color: var(--red); font-weight: 500; font-size: 15px; display: inline-flex; gap: 6px; align-items: center; cursor: pointer; background: none; border: 0; }
+  .pop { margin-top: 14px; }
+  .pop a { display: grid; grid-template-columns: 76px 1fr; gap: 22px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .pop a:last-child { border-bottom: 0; }
+  .pop .th { aspect-ratio: 8.5/11; background: #ddd center/cover; border-radius: 3px; box-shadow: 0 1px 3px rgba(0,0,0,.2); }
+  .pop h4 { font-family: var(--serif); font-size: 19px; margin: 0 0 6px; line-height: 1.2; }
+  .pop a:hover h4 { color: var(--red); }
+  .meta { color: var(--muted); font-size: 14px; }
+  .meta i { font-style: normal; margin: 0 8px; }
+
+  /* latest issues */
+  .latest { padding: 22px 0 26px; }
+  .cards { display: grid; grid-template-columns: repeat(5, minmax(262px, 1fr)); gap: 10px; margin-top: 16px; overflow-x: auto; padding-bottom: 4px; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; grid-template-columns: 120px 1fr; gap: 14px; }
+  .card .cv { aspect-ratio: 8.5/11; background: #ddd center/cover; border-radius: 2px; display: block; }
+  .card .info { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding-top: 4px; }
+  .card .chip { font-size: 12px; padding: 4px 8px; align-self: flex-start; font-weight: 500; }
+  .card h5 { font-family: var(--serif); font-size: 16px; line-height: 1.2; margin: 0; overflow-wrap: anywhere; hyphens: auto; }
+  .card .btn.small { white-space: nowrap; }
+  .card .btn { margin-top: auto; align-self: flex-start; }
+
+  /* all issues */
+  .all { padding: 26px 0 30px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 28px 22px; margin-top: 18px; }
+  .issue .cover { aspect-ratio: 8.5/11; background: #ddd center/cover; border-radius: 3px; box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 10px 24px -12px rgba(0,0,0,.35); transition: transform .2s; }
+  .issue:hover .cover { transform: translateY(-4px); }
+  .issue h6 { font-size: 15px; margin: 12px 0 3px; line-height: 1.3; }
+  .empty { color: var(--muted); padding: 22px 0; }
+
+  /* topics */
+  .topics { display: flex; align-items: center; gap: 26px; padding: 26px 0 34px; flex-wrap: wrap; }
+  .topics h2 { font-family: var(--serif); font-size: 33px; margin: 0; white-space: nowrap; }
+  .topics .tsub { color: var(--muted); font-size: 14px; max-width: 210px; border-left: 1px solid #cfc9c2; padding-left: 26px; }
+  .tlist { display: flex; gap: 20px; flex-wrap: wrap; flex: 1; justify-content: flex-end; }
+  .topic { display: inline-flex; align-items: center; gap: 14px; height: 46px; padding: 0 30px; border: 1px solid #d6d0c9; border-radius: 999px; background: #fff; cursor: pointer; font-size: 16px; font-weight: 500; }
+  .topic svg { width: 28px; height: 28px; color: var(--red); }
+  .topic:hover, .topic.on { border-color: var(--red); color: var(--red); }
+  footer { border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; padding: 26px 0 40px; }
+
+  @media (max-width: 1250px) {
+    .top { grid-template-columns: 1fr; } .top .vline { display: none; } .feat { padding-left: 0; }
+    .tlist { justify-content: flex-start; }
+  }
+  @media (max-width: 900px) {
+    .wrap { padding: 0 18px; }
+    .hbar { flex-wrap: wrap; height: auto; padding: 10px 0; gap: 10px 14px; }
+    .vsep { display: none; } nav.main { order: 3; width: 100%; height: 40px; overflow-x: auto; }
+    .search { order: 4; max-width: none; flex-basis: 100%; }
+    .feat { grid-template-columns: 1fr; gap: 20px; } .feat .cover { max-width: 260px; }
+    .pills { gap: 10px; } .pill { padding: 6px 14px; font-size: 14px; }
+    .cards { grid-template-columns: repeat(5, 290px); }
+    .topics .tsub { border: 0; padding: 0; }
+  }
+</style>
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="./" id="siteName">CanadianSME <span>Magazines</span></a>
+<header>
+  <div class="wrap hbar">
+    <a class="logo" href="./">CanadianSME <span>Magazines</span></a>
+    <div class="vsep"></div>
+    <nav class="main">
+      <a href="./" class="on" id="navHome">Home</a>
+      <a href="#all" id="navBrowse">Browse Issues</a>
+      <a href="#latest" id="navCollections">Collections</a>
+      <div class="dd" id="topicsDd"><button type="button" aria-expanded="false">Topics <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg></button><div class="ddmenu" id="topicMenu"></div></div>
+    </nav>
+    <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="q" placeholder="Search magazines, issues, or topics..." aria-label="Search"></label>
+    <button class="hbtn solid" id="savedBtn" title="Issues you saved on this device"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 3h12v18l-6-4-6 4z"/></svg> My Saved <span class="n" id="savedN">0</span></button>
+  </div>
 </header>
-<section class="hero">
-  <h1>Read every issue, free.</h1>
-  <p>Digital editions of CanadianSME, She &amp; Success, Black Business, B2B Market Insights and Indigenous SME — stories, insight and resources for Canadian entrepreneurs.</p>
-</section>
-<nav class="tabs" id="tabs"></nav>
-<main id="lib"><p class="section empty">Loading magazines…</p></main>
-<footer class="foot">© <span id="yr"></span> CanadianSME Media Group</footer>
+
+<main>
+  <section class="wrap hero">
+    <h1>Your next business read starts here</h1>
+    <p>Digital editions of CanadianSME, She &amp; Success, Black Business, B2B Market Insights and Indigenous SME Business — insights, stories and resources for Canadian entrepreneurs.</p>
+    <div class="pills" id="pills"></div>
+  </section>
+  <div class="wrap"><hr class="sep"></div>
+
+  <section class="wrap top" id="top">
+    <div class="feat" id="feat"><p class="empty">Loading…</p></div>
+    <div class="vline"></div>
+    <div>
+      <div class="sechead"><h2>Popular reads</h2><button class="more" data-go="all">See all <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div>
+      <div class="pop" id="pop"></div>
+    </div>
+  </section>
+  <div class="wrap"><hr class="sep"></div>
+
+  <section class="wrap latest" id="latest">
+    <div class="sechead"><h2 id="latestTitle">Browse latest issues</h2><button class="more" data-go="all">View all issues <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div>
+    <div class="cards" id="cards"></div>
+  </section>
+  <div class="wrap"><hr class="sep"></div>
+
+  <section class="wrap all" id="all">
+    <div class="sechead"><h2 id="allTitle">All issues</h2><button class="more" id="clearBtn" style="display:none">Clear filter ✕</button></div>
+    <div class="grid" id="grid"></div>
+  </section>
+  <div class="wrap"><hr class="sep"></div>
+
+  <section class="wrap topics">
+    <h2>Explore by topic</h2>
+    <div class="tsub">Find business reads that match your goals and interests.</div>
+    <div class="tlist" id="tlist"></div>
+  </section>
+</main>
+<footer><div class="wrap">© <span id="yr"></span> CanadianSME Media Group · Mississauga, Ontario</div></footer>
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="common.js?v=4"></script>
+<script src="common.js?v=5"></script>
 <script>
-document.getElementById("yr").textContent = new Date().getFullYear();
-document.title = MAG_CONFIG.SITE_NAME;
-let pubs = [], issues = [];
-const params = new URLSearchParams(location.search);
-let current = params.get("mag") || "all";
+const $ = (id) => document.getElementById(id);
+$("yr").textContent = new Date().getFullYear();
+const ICON = {
+  book: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6zm0 0v14.5"/></svg>',
+  mark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+  markOn: '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.8"><path d="M6 3h12v18l-6-4-6 4z"/></svg>',
+};
+const TOPICS = [
+  ["Leadership", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="7" r="3"/><circle cx="5" cy="9" r="2.3"/><circle cx="19" cy="9" r="2.3"/><path d="M6.5 20v-2a5.5 5.5 0 0 1 11 0v2M1.5 19v-1a3.5 3.5 0 0 1 4.5-3.4M22.5 19v-1a3.5 3.5 0 0 0-4.5-3.4"/></svg>'],
+  ["Finance", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><ellipse cx="12" cy="6" rx="7" ry="2.8"/><path d="M5 6v4c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8V6M5 10v4c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-4M5 14v4c0 1.5 3.1 2.8 7 2.8s7-1.3 7-2.8v-4"/></svg>'],
+  ["Technology", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></svg>'],
+  ["Marketing", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 10v4h3l7 5V5L6 10H3zM17 9a4 4 0 0 1 0 6M19.5 6.5a8 8 0 0 1 0 11"/></svg>'],
+  ["Growth", '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 20v-5h3v5zM10.5 20v-9h3v9zM17 20V5h3v15zM2 20h20"/></svg>'],
+];
+let pubs = [], issues = [], popular = [];
+const state = { mag: new URLSearchParams(location.search).get("mag") || "all", topic: null, q: "", saved: false };
+const store = { get() { try { return JSON.parse(localStorage.getItem("mag_saved") || "[]"); } catch (e) { return []; } }, set(v) { try { localStorage.setItem("mag_saved", JSON.stringify(v)); } catch (e) {} } };
+const pubOf = (i) => pubs.find(p => p.id === i.publication_id) || {};
+const shortName = (p) => (p.name || "").replace(/ Magazine$/, "").replace(/ Small Business$/, "").replace(/^She & Success Business$/, "She & Success");
+const readUrl = (i) => "read.html?issue=" + encodeURIComponent(i.slug);
+const edition = (i) => { const p = pubOf(i); let t = (i.title || "").replace(p.name || "@@", "").replace(/^[\s:–-]+/, "").trim(); return t || fmtDate(i.issue_date); };
+const dateShort = (i) => i.issue_date ? new Date(i.issue_date + "T12:00:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" }) : "";
 
 async function load() {
-  const [p, i] = await Promise.all([
+  const [p, i, pop] = await Promise.all([
     sb.from("publications").select("*").order("sort_order"),
-    sb.from("issues").select("id,slug,title,issue_date,cover_url,publication_id,created_at").eq("published", true).eq("unlisted", false)
-      .order("issue_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false })
+    sb.from("issues").select("id,slug,title,description,issue_date,cover_url,publication_id,created_at,page_count,featured,cover_story_title,cover_story_text,topics")
+      .eq("published", true).eq("unlisted", false)
+      .order("issue_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }),
+    sb.rpc("popular_issues", { lim: 20 })
   ]);
-  if (p.error || i.error) { document.getElementById("lib").innerHTML = '<p class="section empty">Could not load magazines. Please refresh.</p>'; return; }
-  pubs = p.data; issues = i.data; render();
+  if (p.error || i.error) { $("feat").innerHTML = '<p class="empty">Could not load magazines. Please refresh the page.</p>'; return; }
+  pubs = p.data; issues = i.data; popular = pop.data || [];
+  render();
+}
+
+function filtered() {
+  const q = state.q.toLowerCase(), saved = store.get();
+  return issues.filter(i => {
+    if (state.mag !== "all" && pubOf(i).slug !== state.mag) return false;
+    if (state.topic && !(i.topics || []).includes(state.topic)) return false;
+    if (state.saved && !saved.includes(i.slug)) return false;
+    if (q) {
+      const hay = [i.title, i.description, i.cover_story_title, i.cover_story_text, pubOf(i).name, ...(i.topics || [])].join(" ").toLowerCase();
+      if (!q.split(/\s+/).every(w => hay.includes(w))) return false;
+    }
+    return true;
+  });
 }
 
 function render() {
-  const tabs = document.getElementById("tabs");
-  tabs.innerHTML = [`<button class="tab ${current === "all" ? "on" : ""}" data-s="all">All magazines</button>`]
-    .concat(pubs.map(p => `<button class="tab ${current === p.slug ? "on" : ""}" data-s="${esc(p.slug)}">${esc(p.name.replace(/ Magazine$/, "").replace(/ Small Business$/, "").replace(/^She & Success Business$/, "She & Success"))}</button>`)).join("");
-  tabs.querySelectorAll(".tab").forEach(b => b.onclick = () => {
-    current = b.dataset.s;
-    history.replaceState(null, "", current === "all" ? "./" : "?mag=" + current);
-    render();
+  // magazine pills
+  $("pills").innerHTML = [`<button class="pill ${state.mag === "all" ? "on" : ""}" data-m="all">All Magazines</button>`]
+    .concat(pubs.map(p => `<button class="pill ${state.mag === p.slug ? "on" : ""}" data-m="${esc(p.slug)}">${esc(shortName(p))}</button>`)).join("");
+  $("pills").querySelectorAll(".pill").forEach(b => b.onclick = () => { state.mag = b.dataset.m; history.replaceState(null, "", state.mag === "all" ? "./" : "?mag=" + state.mag); render(); });
+
+  const inMag = issues.filter(i => state.mag === "all" || pubOf(i).slug === state.mag);
+  // featured
+  const f = inMag.find(i => i.featured) || inMag[0];
+  if (!f) $("feat").innerHTML = '<p class="empty">No issues published here yet — check back soon.</p>';
+  else {
+    const p = pubOf(f), saved = store.get().includes(f.slug);
+    const csT = f.cover_story_title, csX = f.cover_story_text || (!csT ? f.description : "");
+    $("feat").innerHTML = `<a class="cover" href="${readUrl(f)}" style="background-image:url('${esc(f.cover_url || "")}')" aria-label="Read ${esc(f.title)}"></a>
+      <div><span class="chip up">Featured issue</span>
+        <h2>${esc(p.name || f.title)}</h2>
+        <p class="ed">${esc(edition(f))}</p>
+        ${csT || csX ? `<div class="cs">Cover story</div>${csT ? `<h3>${esc(csT)}</h3>` : ""}${csX ? `<p class="cst">${esc(csX)}</p>` : ""}` : ""}
+        <div class="actions"><a class="btn solid" href="${readUrl(f)}">${ICON.book} Read now</a>
+          <button class="btn line" data-save="${esc(f.slug)}">${saved ? ICON.markOn + " Saved" : ICON.mark + " Save"}</button></div></div>`;
+  }
+  // popular reads
+  const popList = popular.map(x => ({ ...issues.find(i => i.id === x.issue_id), _avg: x.avg_seconds })).filter(i => i.id && inMag.some(x => x.id === i.id));
+  inMag.forEach(i => { if (popList.length < 3 && !popList.find(x => x.id === i.id)) popList.push(i); });
+  $("pop").innerHTML = popList.slice(0, 3).map(i => {
+    const p = pubOf(i), mins = i._avg ? Math.max(1, Math.round(i._avg / 60)) : null;
+    return `<a href="${readUrl(i)}"><div class="th" style="background-image:url('${esc(i.cover_url || "")}')"></div>
+      <div><h4>${esc(i.cover_story_title || i.title)}</h4><div class="meta">${esc(shortName(p))}<i>·</i>${mins ? mins + " min read" : (i.page_count ? i.page_count + " pages" : esc(dateShort(i)))}</div></div></a>`;
+  }).join("") || '<p class="empty">Nothing here yet.</p>';
+
+  // latest issues: newest from each magazine (or newest of the selected magazine)
+  let latest = [];
+  if (state.mag === "all") pubs.forEach(p => { const i = issues.find(x => x.publication_id === p.id); if (i) latest.push(i); });
+  else latest = inMag.slice(0, 5);
+  $("latestTitle").textContent = state.mag === "all" ? "Browse latest issues" : "Latest " + shortName(pubs.find(p => p.slug === state.mag) || {}) + " issues";
+  $("cards").innerHTML = latest.map(i => `<div class="card"><a class="cv" href="${readUrl(i)}" style="background-image:url('${esc(i.cover_url || "")}')" aria-label="${esc(i.title)}"></a>
+      <div class="info"><span class="chip">${esc(shortName(pubOf(i)))}</span><span class="meta">${esc(dateShort(i))}</span>
+      <h5>${esc(i.cover_story_title || edition(i))}</h5><a class="btn line small" href="${readUrl(i)}">${ICON.book} Read issue</a></div></div>`).join("")
+    || '<p class="empty">No issues yet.</p>';
+
+  // all issues grid
+  const list = filtered(), filt = state.topic || state.q || state.saved;
+  $("allTitle").textContent = state.saved ? "My saved issues" : state.q ? `Results for “${state.q}”` : state.topic ? state.topic : "All issues";
+  $("clearBtn").style.display = filt ? "" : "none";
+  $("grid").innerHTML = list.map(i => `<a class="issue" href="${readUrl(i)}"><div class="cover" style="background-image:url('${esc(i.cover_url || "")}')"></div>
+      <h6>${esc(i.title)}</h6><span class="meta">${esc(shortName(pubOf(i)))}${i.issue_date ? " · " + esc(dateShort(i)) : ""}</span></a>`).join("")
+    || `<p class="empty">${state.saved ? "You haven't saved any issues yet. Press “Save” on an issue to keep it here." : "No issues match yet."}</p>`;
+
+  // topics
+  const tBtn = ([t, svg]) => `<button class="topic ${state.topic === t ? "on" : ""}" data-t="${t}">${svg}${t}</button>`;
+  $("tlist").innerHTML = TOPICS.map(tBtn).join("");
+  $("topicMenu").innerHTML = TOPICS.map(([t, svg]) => `<button data-t="${t}">${svg.replace("<svg", '<svg style="width:18px;height:18px;color:var(--red)"')}${t}</button>`).join("");
+  document.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { state.topic = state.topic === b.dataset.t ? null : b.dataset.t; state.saved = false; $("topicsDd").classList.remove("open"); render(); go("all"); });
+  document.querySelectorAll("[data-save]").forEach(b => b.onclick = () => {
+    const s = store.get(), k = b.dataset.save, on = s.includes(k);
+    store.set(on ? s.filter(x => x !== k) : [...s, k]); render();
   });
-  const show = pubs.filter(p => current === "all" || p.slug === current);
-  document.getElementById("lib").innerHTML = show.map(p => {
-    const list = issues.filter(i => i.publication_id === p.id);
-    if (current === "all" && !list.length) return "";
-    return `<section class="section">
-      <h2><i style="background:${esc(p.accent_color)}"></i>${esc(p.name)}</h2>
-      <p class="tag">${esc(p.tagline || "")}</p>
-      ${list.length ? `<div class="grid">${list.map(i => `
-        <a class="issue" href="read.html?issue=${encodeURIComponent(i.slug)}">
-          <div class="cover" style="background-image:url('${esc(i.cover_url || "")}')"></div>
-          <h3>${esc(i.title)}</h3><small>${esc(fmtDate(i.issue_date))}</small>
-        </a>`).join("")}</div>` : `<p class="empty">No issues published yet.</p>`}
-    </section>`;
-  }).join("") || '<p class="section empty">No issues published yet.</p>';
+  $("savedN").textContent = store.get().filter(s => issues.some(i => i.slug === s)).length;
 }
+
+function go(id) { document.getElementById(id).scrollIntoView({ behavior: "smooth", block: "start" }); }
+document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => { state.topic = null; state.q = ""; state.saved = false; $("q").value = ""; render(); go(b.dataset.go); });
+$("clearBtn").onclick = () => { state.topic = null; state.q = ""; state.saved = false; $("q").value = ""; render(); };
+$("savedBtn").onclick = () => { state.saved = !state.saved; state.topic = null; render(); go("all"); };
+let qt; $("q").oninput = () => { clearTimeout(qt); qt = setTimeout(() => { state.q = $("q").value.trim(); state.saved = false; state.topic = null; render(); if (state.q) go("all"); }, 250); };
+$("topicsDd").querySelector("button").onclick = (e) => { e.stopPropagation(); const d = $("topicsDd"); d.classList.toggle("open"); d.querySelector("button").setAttribute("aria-expanded", d.classList.contains("open")); };
+document.addEventListener("click", (e) => { if (!$("topicsDd").contains(e.target)) $("topicsDd").classList.remove("open"); });
+$("navBrowse").onclick = (e) => { e.preventDefault(); state.topic = null; state.q = ""; state.saved = false; render(); go("all"); };
+$("navCollections").onclick = (e) => { e.preventDefault(); go("latest"); };
 load();
 </script>
 </body>

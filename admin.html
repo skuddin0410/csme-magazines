@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Magazine Admin</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <style>
   body { background: #f5f4f0; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px 60px; }
@@ -122,6 +122,11 @@
     <label>Issue title</label><input type="text" id="eTitle" required>
     <label>Issue date</label><input type="date" id="eDate">
     <label>Short description (optional)</label><textarea id="eDesc" rows="3"></textarea>
+    <label>Cover story headline (shown on the homepage)</label><input type="text" id="eCsTitle" placeholder="e.g. A Family Recipe for Growth">
+    <label>Cover story summary (one or two sentences)</label><textarea id="eCsText" rows="2" placeholder="e.g. How Toronto's franchising and tradition are fueling expansion across Canada."></textarea>
+    <label>Topics (readers can browse by these)</label>
+    <div class="seg" id="eTopics" style="flex-wrap:wrap"></div>
+    <div class="check"><input type="checkbox" id="eFeatured"> Feature this issue at the top of the homepage</div>
     <div class="check"><input type="checkbox" id="ePublished"> Published (readers can open it)</div>
     <div class="check"><input type="checkbox" id="eEmail"> Ask readers for their email before reading</div>
     <div class="check"><input type="checkbox" id="eUnlisted"> Hidden from the library (only people with the link can read it)</div>
@@ -173,7 +178,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="vendor/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="common.js?v=4"></script>
+<script src="common.js?v=5"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let pubs = [], issues = [], stats = {}, rcounts = {};
@@ -231,7 +236,7 @@ function renderIssues() {
       list.length ? list.map(i => { const st = stats[i.id] || {}, rc = rcounts[i.id] || {};
         return `<div class="item"><div class="thumb" style="background-image:url('${esc(i.cover_url || "")}')"></div>
         <div><h4>${esc(i.title)}</h4>
-          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>${i.unlisted ? '<span class="pill off">Hidden from library</span>' : ""}${i.allow_download ? '<span class="pill off">Download on</span>' : ""}
+          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>${i.featured ? '<span class="pill">Featured</span>' : ""}${i.unlisted ? '<span class="pill off">Hidden from library</span>' : ""}${i.allow_download ? '<span class="pill off">Download on</span>' : ""}
           ${esc(fmtDate(i.issue_date))} · ${i.page_count || "?"} pages · ${nf(st.opens)} opens · ${nf(rc.unique_emails)} emails</div></div>
         <div class="acts">
           <button class="btn small" data-a="edit" data-id="${i.id}">Links &amp; videos</button>
@@ -292,6 +297,8 @@ function openEdit(i) {
   editing = i;
   $("ePub").innerHTML = pubs.map(p => `<option value="${p.id}" ${p.id === i.publication_id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
   $("eTitle").value = i.title || ""; $("eDate").value = i.issue_date || ""; $("eDesc").value = i.description || "";
+  $("eCsTitle").value = i.cover_story_title || ""; $("eCsText").value = i.cover_story_text || ""; $("eFeatured").checked = !!i.featured;
+  $("eTopics").innerHTML = ["Leadership", "Finance", "Technology", "Marketing", "Growth"].map(t => `<label><input type="checkbox" value="${t}" ${(i.topics || []).includes(t) ? "checked" : ""}> ${t}</label>`).join("");
   $("ePublished").checked = i.published; $("eEmail").checked = i.requires_email; $("eUnlisted").checked = i.unlisted; $("eDownload").checked = i.allow_download;
   $("eStatus").textContent = ""; $("rStatus").textContent = ""; $("eFile").value = ""; $("eReplace").disabled = false;
   $("editOv").classList.add("on");
@@ -300,7 +307,9 @@ $("editForm").onsubmit = async (e) => {
   e.preventDefault();
   const patch = { publication_id: $("ePub").value, title: $("eTitle").value.trim(), issue_date: $("eDate").value || null,
     description: $("eDesc").value.trim() || null, published: $("ePublished").checked, requires_email: $("eEmail").checked,
-    unlisted: $("eUnlisted").checked, allow_download: $("eDownload").checked };
+    unlisted: $("eUnlisted").checked, allow_download: $("eDownload").checked,
+    cover_story_title: $("eCsTitle").value.trim() || null, cover_story_text: $("eCsText").value.trim() || null, featured: $("eFeatured").checked,
+    topics: [...document.querySelectorAll("#eTopics input:checked")].map(x => x.value) };
   if (!patch.title) { $("eStatus").textContent = "Please enter a title."; return; }
   $("eStatus").textContent = "Saving…";
   const { error } = await sb.from("issues").update(patch).eq("id", editing.id);
