@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Magazines</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <header class="top">
@@ -20,7 +20,7 @@
 
 <script src="vendor/supabase.js"></script>
 <script src="config.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=4"></script>
 <script>
 document.getElementById("yr").textContent = new Date().getFullYear();
 document.title = MAG_CONFIG.SITE_NAME;
@@ -31,7 +31,7 @@ let current = params.get("mag") || "all";
 async function load() {
   const [p, i] = await Promise.all([
     sb.from("publications").select("*").order("sort_order"),
-    sb.from("issues").select("id,slug,title,issue_date,cover_url,publication_id,created_at").eq("published", true)
+    sb.from("issues").select("id,slug,title,issue_date,cover_url,publication_id,created_at").eq("published", true).eq("unlisted", false)
       .order("issue_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false })
   ]);
   if (p.error || i.error) { document.getElementById("lib").innerHTML = '<p class="section empty">Could not load magazines. Please refresh.</p>'; return; }

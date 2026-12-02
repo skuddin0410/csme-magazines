@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Reading…</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <style>
   .zoom { position: fixed; inset: 0; z-index: 55; background: #0e0e11; overflow: auto; display: none; }
   .zoom.on { display: block; }
@@ -19,6 +19,7 @@
   <div class="title" id="title"></div>
   <button class="rbtn" id="bprev" aria-label="Previous page">‹</button><span class="pcount" id="pcount"></span><button class="rbtn" id="bnext" aria-label="Next page">›</button>
   <button class="rbtn" id="zoomBtn" title="Zoom in to read">Zoom</button>
+  <button class="rbtn" id="dlBtn" title="Download PDF" style="display:none">Download</button>
   <button class="rbtn" id="shareBtn" title="Copy link">Share</button>
   <button class="rbtn" id="fsBtn" title="Full screen">⛶</button>
 </div>
@@ -27,6 +28,12 @@
   <div id="book"></div>
   <button class="nav next" id="next" aria-label="Next page">›</button>
   <div class="msg" id="msg">Loading…</div>
+</div>
+<div class="drawer" id="drawer"></div>
+<div class="rfoot" id="rfoot" style="display:none">
+  <button class="rbtn" id="pagesBtn" title="Show all pages">▦ Pages</button>
+  <input type="range" id="slider" min="1" max="1" value="1" aria-label="Go to page">
+  <span class="pjump" id="sliderLbl"></span>
 </div>
 
 <div class="gate" id="gate" style="display:none">
@@ -55,7 +62,7 @@
 <script src="vendor/pdf.min.js"></script>
 <script src="vendor/page-flip.browser.js"></script>
 <script src="config.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=4"></script>
 <script>
 const C = MAG_CONFIG;
 const params = new URLSearchParams(location.search);
@@ -67,7 +74,7 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { ret
 let sessionId; try { sessionId = sessionStorage.getItem("mag_sid"); } catch (e) {}
 if (!sessionId) { sessionId = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2)); try { sessionStorage.setItem("mag_sid", sessionId); } catch (e) {} }
 
-let issue, pdf, flip, pageCount = 0, aspect = 11 / 8.5;
+let issue, pdf, flip, pageCount = 0, aspect = 11 / 8.5, pdfUrl = "", strip = null;
 const rendered = {}, hotsByPage = {}, pdfLinksByPage = {};
 let readerEmail = store.get("mag_reader_email");
 
@@ -93,7 +100,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 // ---------- start ----------
 async function start() {
   if (!slug) { $("msg").textContent = "No issue selected."; return; }
-  const { data, error } = await sb.from("issues").select("id,slug,title,description,issue_date,cover_url,requires_email,page_count,page_width,page_height,publications(name,slug,accent_color)")
+  const { data, error } = await sb.from("issues").select("id,slug,title,description,issue_date,cover_url,requires_email,allow_download,page_count,page_width,page_height,publications(name,slug,accent_color)")
     .eq("slug", slug).eq("published", true).maybeSingle();
   if (error || !data) { $("msg").textContent = "Sorry, this issue could not be found."; return; }
   issue = data;
@@ -145,11 +152,15 @@ async function openIssue(email, name, consent) {
 
 // ---------- the book ----------
 async function loadPdf(url) {
+  pdfUrl = url;
   try {
     pdf = await pdfjsLib.getDocument({ url, disableAutoFetch: false }).promise;
   } catch (e) { $("msg").textContent = "Could not load this issue. Please refresh."; return; }
   pageCount = pdf.numPages;
   const p1 = await pdf.getPage(1); const v = p1.getViewport({ scale: 1 }); aspect = v.height / v.width;
+  $("rfoot").style.display = "flex";
+  $("slider").max = pageCount;
+  if (issue.allow_download) $("dlBtn").style.display = "";
   buildBook();
   track("open");
 }
@@ -208,6 +219,9 @@ function onFlip() {
   viewPages = vis;
   $("pcount").textContent = (vis.length > 1 ? `${vis[0]}–${vis[1]}` : vis[0]) + " / " + pageCount;
   const c = vis[0];
+  $("slider").value = c; $("sliderLbl").textContent = "Page " + c;
+  if (strip) strip.setActive(vis);
+  syncInlineVideos(vis);
   for (let n = c - 2; n <= c + 5; n++) if (n >= 1 && n <= pageCount) renderPage(n);
   if (!EMBED) history.replaceState(null, "", `?issue=${encodeURIComponent(slug)}${c > 1 ? "&page=" + c : ""}`);
 }
@@ -223,20 +237,14 @@ async function renderPage(n, forZoom) {
     canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
     await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
     const src = await new Promise(r => canvas.toBlob(b => r(URL.createObjectURL(b)), "image/jpeg", 0.88));
-    if (!pdfLinksByPage[n]) {
-      const anns = await page.getAnnotations({ intent: "display" }).catch(() => []);
-      pdfLinksByPage[n] = anns.filter(a => a.subtype === "Link" && a.url && /^https?:/i.test(a.url)).map(a => {
-        const [x1, y1, x2, y2] = base.convertToViewportRectangle(a.rect);
-        return { x: Math.min(x1, x2) / base.width, y: Math.min(y1, y2) / base.height, w: Math.abs(x2 - x1) / base.width, h: Math.abs(y2 - y1) / base.height,
-          url: a.url, kind: isVideoUrl(a.url) ? "video" : "link", label: "" };
-      });
-    }
+    if (!pdfLinksByPage[n]) pdfLinksByPage[n] = await pdfLinks(pdf, page);
     if (forZoom) return src;
     const el = document.querySelector(`.page[data-n="${n}"]`);
     if (el) {
       const img = new Image(); img.className = "pimg"; img.alt = `Page ${n}`; img.src = src; img.draggable = false;
       el.querySelector(".ploading")?.replaceWith(img);
       fillHots(el.querySelector(".hots"), n);
+      if (viewPages.includes(n)) syncInlineVideos(viewPages);
     }
     return src;
   })();
@@ -244,19 +252,57 @@ async function renderPage(n, forZoom) {
   return job;
 }
 
-function fillHots(layer, n) {
+function fillHots(layer, n, inZoom) {
   const list = [...(pdfLinksByPage[n] || []), ...(hotsByPage[n] || [])];
   layer.innerHTML = "";
   list.forEach(h => {
-    const isVid = h.kind === "video";
-    const el = document.createElement(isVid ? "button" : "a");
-    el.className = "hot" + (isVid ? " video" : "");
-    Object.assign(el.style, { left: h.x * 100 + "%", top: h.y * 100 + "%", width: h.w * 100 + "%", height: h.h * 100 + "%" });
-    el.title = h.label || (isVid ? "Play video" : h.url);
-    if (isVid) { el.type = "button"; el.onclick = (e) => { e.stopPropagation(); playVideo(h.url, n); }; }
-    else { el.href = h.url; el.target = "_blank"; el.rel = "noopener"; el.onclick = () => track("link_click", { page_number: n, url: h.url }); }
+    const pos = { left: h.x * 100 + "%", top: h.y * 100 + "%", width: h.w * 100 + "%", height: h.h * 100 + "%" };
+    let el;
+    if (h.kind === "page") {
+      el = document.createElement("button"); el.type = "button"; el.className = "hot page";
+      el.title = h.label || `Go to page ${h.target_page}`;
+      el.onclick = (e) => { e.stopPropagation(); if (inZoom) $("zoom").classList.remove("on"); track("page_jump", { page_number: n, url: "page:" + h.target_page }); goTo(h.target_page, true); };
+    } else if (h.kind === "video") {
+      const onPage = !inZoom && (h.video_mode === "inline" || h.video_mode === "autoplay");
+      el = document.createElement("button"); el.type = "button"; el.className = "hot video" + (onPage ? " inline" : "");
+      el.title = h.label || "Play video";
+      if (onPage) { el.dataset.vurl = h.url; el.dataset.mode = h.video_mode; Object.assign(el.dataset, { x: h.x, y: h.y, w: h.w, h: h.h }); }
+      el.onclick = (e) => { e.stopPropagation(); onPage ? mountInline(el, n, false) : playVideo(h.url, n); };
+    } else {
+      el = document.createElement("a"); el.className = "hot";
+      el.href = h.url; el.target = "_blank"; el.rel = "noopener"; el.title = h.label || h.url;
+      el.onclick = () => track("link_click", { page_number: n, url: h.url });
+    }
+    Object.assign(el.style, pos);
     layer.appendChild(el);
   });
+}
+
+// Videos that play right on the page
+function mountInline(btn, n, auto) {
+  const layer = btn.parentElement; if (!layer) return;
+  if (layer.querySelector(`.inline-vid[data-for="${btn.dataset.vurl}"]`)) return;
+  const v = videoEmbed(btn.dataset.vurl); if (!v) { window.open(btn.dataset.vurl, "_blank", "noopener"); return; }
+  let src = v.src;
+  if (auto && v.type === "iframe") src += (src.includes("?") ? "&" : "?") + (src.includes("vimeo") ? "muted=1" : "mute=1");
+  const box = document.createElement("div"); box.className = "inline-vid"; box.dataset.for = btn.dataset.vurl;
+  Object.assign(box.style, { left: btn.style.left, top: btn.style.top, width: btn.style.width, height: btn.style.height });
+  box.innerHTML = v.type === "video" ? `<video src="${esc(src)}" controls autoplay playsinline ${auto ? "muted loop" : ""}></video>`
+    : `<iframe src="${esc(src)}" allow="autoplay; fullscreen; picture-in-picture; encrypted-media" allowfullscreen></iframe>`;
+  layer.appendChild(box);
+  track("video_play", { page_number: n, url: btn.dataset.vurl });
+}
+function syncInlineVideos(vis) {
+  document.querySelectorAll(".page").forEach(p => {
+    const n = +p.dataset.n, shown = vis.includes(n);
+    if (!shown) p.querySelectorAll(".inline-vid").forEach(x => x.remove());
+    else p.querySelectorAll('.hot.inline[data-mode="autoplay"]').forEach(b => mountInline(b, n, true));
+  });
+}
+function goTo(n, animate) {
+  if (!flip || !n) return;
+  n = Math.max(1, Math.min(pageCount, n));
+  if (animate && Math.abs(n - visiblePages()[0]) <= 2) flip.flip(n - 1); else flip.turnToPage(n - 1);
 }
 
 function playVideo(url, n) {
@@ -277,7 +323,7 @@ async function openZoom(n) {
   zoomPage = Math.max(1, Math.min(pageCount, n));
   $("zoom").classList.add("on"); $("zimg").src = ""; $("zhots").innerHTML = "";
   const src = await renderPage(zoomPage, true);
-  $("zimg").src = src; fillHots($("zhots"), zoomPage);
+  $("zimg").src = src; fillHots($("zhots"), zoomPage, true);
 }
 $("zoomBtn").onclick = () => pdf && openZoom(visiblePages()[0]);
 $("zclose").onclick = () => $("zoom").classList.remove("on");
@@ -288,6 +334,20 @@ $("znext").onclick = () => openZoom(zoomPage + 1);
 $("prev").onclick = () => flip && flip.flipPrev();
 $("next").onclick = () => flip && flip.flipNext();
 $("bprev").onclick = () => flip && flip.flipPrev();
+$("slider").oninput = () => { $("sliderLbl").textContent = "Page " + $("slider").value; };
+$("slider").onchange = () => goTo(+$("slider").value);
+$("pagesBtn").onclick = () => {
+  const d = $("drawer"); d.classList.toggle("on");
+  if (d.classList.contains("on") && !strip) { strip = thumbStrip(d, pdf, { width: 64, aspect, onPick: (n) => goTo(n) }); }
+  if (strip) strip.setActive(visiblePages());
+  resizeBook();
+};
+$("dlBtn").onclick = () => {
+  if (!pdfUrl) return;
+  track("download", {});
+  const name = (issue.title || "magazine").replace(/[^a-z0-9]+/gi, "-") + ".pdf";
+  const a = document.createElement("a"); a.href = pdfUrl + (pdfUrl.includes("?") ? "&" : "?") + "download=" + encodeURIComponent(name); a.click();
+};
 $("bnext").onclick = () => flip && flip.flipNext();
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeVideo(); $("zoom").classList.remove("on"); }

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Magazine Admin</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <style>
   body { background: #f5f4f0; }
   .wrap { max-width: 1180px; margin: 0 auto; padding: 0 22px 60px; }
@@ -37,7 +37,12 @@
   .panel h2 { font-family: var(--serif); margin: 0 0 4px; }
   .check { display: flex; gap: 8px; align-items: center; margin-top: 14px; font-size: 14px; color: var(--ink); }
   .status { font-size: 14px; color: var(--muted); margin-top: 12px; min-height: 20px; }
-  .editor { display: grid; grid-template-columns: 1fr 320px; gap: 22px; margin-top: 16px; }
+  .editor { display: grid; grid-template-columns: 1fr 320px 118px; gap: 20px; margin-top: 16px; }
+  .edthumbs { display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 190px); overflow-y: auto; align-items: center; }
+  .box.page { border-color: #1f7a4d; background: rgba(31,122,77,.13); } .box.page span { background: #1f7a4d; }
+  .box.sel { box-shadow: 0 0 0 3px #f5c518; }
+  .ftype { display: flex; flex-wrap: wrap; gap: 6px; }
+  .vmode label { margin: 6px 0 0; display: flex; gap: 6px; align-items: center; color: var(--ink); font-size: 14px; }
   .pagebox { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; user-select: none; background: #eee; touch-action: none; cursor: crosshair; }
   .pagebox canvas { display: block; width: auto; max-width: 100%; max-height: calc(100vh - 190px); }
   .box { position: absolute; border: 2px solid #c8102e; background: rgba(200,16,46,.12); border-radius: 2px; }
@@ -51,7 +56,7 @@
   .seg { display: flex; gap: 6px; } .seg label { margin: 0; display: flex; gap: 5px; align-items: center; color: var(--ink); font-size: 14px; border: 1px solid var(--line); padding: 7px 10px; border-radius: 8px; cursor: pointer; }
   .hint { background: #fbfaf6; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--muted); }
   code.embed { display: block; background: #1c1c21; color: #e9e8e3; padding: 12px; border-radius: 8px; font-size: 12px; word-break: break-all; white-space: pre-wrap; }
-  @media (max-width: 860px) { .editor { grid-template-columns: 1fr; } .ilist .item { grid-template-columns: 54px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } }
+  @media (max-width: 860px) { .editor { grid-template-columns: 1fr; } .edthumbs { flex-direction: row; max-height: none; overflow-x: auto; } .ilist .item { grid-template-columns: 54px 1fr; } .acts { grid-column: 1 / -1; justify-content: flex-start; } }
 </style>
 </head>
 <body>
@@ -92,7 +97,9 @@
     <label>Short description (optional)</label><textarea id="nDesc" rows="2"></textarea>
     <label>PDF file</label><input type="file" id="nFile" accept="application/pdf" required>
     <div class="check"><input type="checkbox" id="nEmail" checked> Ask readers for their email before reading</div>
-    <div class="check"><input type="checkbox" id="nPublish"> Publish now (show it on the website)</div>
+    <div class="check"><input type="checkbox" id="nPublish"> Publish now (readers can open it)</div>
+    <div class="check"><input type="checkbox" id="nUnlisted"> Hidden from the library (only people with the link can read it)</div>
+    <div class="check"><input type="checkbox" id="nDownload"> Let readers download the PDF</div>
     <div style="margin-top:20px" class="row"><button class="btn" type="submit" id="nGo">Upload issue</button><button class="btn ghost" type="button" data-close>Cancel</button></div>
     <div class="status" id="nStatus"></div>
   </form>
@@ -107,28 +114,58 @@
   <div style="margin-top:8px" class="row"><button class="btn small" data-copy="shEmbed">Copy embed code</button><button class="btn ghost small" data-close>Close</button></div>
 </div></div>
 
+<!-- Edit issue -->
+<div class="overlay" id="editOv"><div class="panel">
+  <h2>Edit issue</h2>
+  <form id="editForm">
+    <label>Magazine</label><select id="ePub" required></select>
+    <label>Issue title</label><input type="text" id="eTitle" required>
+    <label>Issue date</label><input type="date" id="eDate">
+    <label>Short description (optional)</label><textarea id="eDesc" rows="3"></textarea>
+    <div class="check"><input type="checkbox" id="ePublished"> Published (readers can open it)</div>
+    <div class="check"><input type="checkbox" id="eEmail"> Ask readers for their email before reading</div>
+    <div class="check"><input type="checkbox" id="eUnlisted"> Hidden from the library (only people with the link can read it)</div>
+    <div class="check"><input type="checkbox" id="eDownload"> Let readers download the PDF</div>
+    <div style="margin-top:18px" class="row"><button class="btn" type="submit">Save changes</button><button class="btn ghost" type="button" data-close>Close</button></div>
+    <div class="status" id="eStatus"></div>
+  </form>
+  <div class="card" style="margin-top:18px;background:#fbfaf6">
+    <b>Replace the PDF</b>
+    <p class="meta" style="margin:4px 0 0">Upload a corrected or longer version. Your links, videos and stats stay. The link to the issue stays the same.</p>
+    <input type="file" id="eFile" accept="application/pdf" style="margin-top:10px">
+    <div style="margin-top:10px"><button class="btn small" id="eReplace" type="button">Upload new PDF</button></div>
+    <div class="status" id="rStatus"></div>
+  </div>
+</div></div>
+
 <!-- Links & videos editor -->
 <div class="overlay" id="edOv"><div class="panel wide">
   <div class="row" style="justify-content:space-between;flex-wrap:wrap">
-    <div><h2 id="edTitle">Links &amp; videos</h2><p class="meta">Drag a box over an ad, logo or photo, then choose where it should go.</p></div>
+    <div><h2 id="edTitle">Links &amp; videos</h2><p class="meta">Drag a box over an ad, logo, photo or contents line, then choose what it does.</p></div>
     <div class="row"><button class="btn ghost small" id="edPrev">‹ Prev</button><span class="meta" id="edPage"></span><button class="btn ghost small" id="edNext">Next ›</button><button class="btn small" data-close>Done</button></div>
   </div>
   <div class="editor">
     <div><div class="pagebox" id="pagebox"><canvas id="edCanvas"></canvas><div id="edBoxes"></div></div></div>
     <div>
       <div id="edForm" class="card" style="display:none">
-        <b>New clickable area</b>
+        <b id="hFormTitle">New clickable area</b>
         <label>What happens when a reader clicks it?</label>
-        <div class="seg"><label><input type="radio" name="hk" value="link" checked> Opens a website</label><label><input type="radio" name="hk" value="video"> Plays a video</label></div>
-        <label id="hUrlLbl">Web address</label><input type="url" id="hUrl" placeholder="https://">
+        <div class="seg ftype"><label><input type="radio" name="hk" value="link" checked> Opens a website</label><label><input type="radio" name="hk" value="page"> Goes to a page</label><label><input type="radio" name="hk" value="video"> Plays a video</label></div>
+        <div id="hUrlRow"><label id="hUrlLbl">Web address</label><input type="url" id="hUrl" placeholder="https://"></div>
+        <div id="hPageRow" style="display:none"><label>Go to page number</label><input type="text" inputmode="numeric" id="hPage" placeholder="e.g. 7"></div>
+        <div id="hVidRow" class="vmode" style="display:none"><label style="color:var(--muted);font-size:13px;margin-top:12px">How should the video play?</label>
+          <label><input type="radio" name="vm" value="overlay" checked> In a pop-up window</label>
+          <label><input type="radio" name="vm" value="inline"> On the page, when clicked</label>
+          <label><input type="radio" name="vm" value="autoplay"> On the page, starts by itself (sound off)</label></div>
         <label>Label (optional, for your stats)</label><input type="text" id="hLabel" placeholder="e.g. RBC full-page ad">
         <div class="row" style="margin-top:14px"><button class="btn small" id="hSave">Save</button><button class="btn ghost small" id="hCancel">Cancel</button></div>
         <div class="status" id="hStatus"></div>
       </div>
-      <div class="hint" id="edHint">Videos can be YouTube, Vimeo or a direct .mp4 link. Grey dashed boxes are links already inside your PDF — they work automatically.</div>
+      <div class="hint" id="edHint">Videos can be YouTube, Vimeo or a direct .mp4 link. Grey dashed boxes are links already inside your PDF — they work automatically. The page pictures on the right show how many clickable areas each page has.</div>
       <h4 style="margin:18px 0 4px">On this page</h4>
       <div class="hlist" id="edList"></div>
     </div>
+    <div class="edthumbs" id="edThumbs"></div>
   </div>
 </div></div>
 <div class="toast" id="toast"></div>
@@ -136,7 +173,7 @@
 <script src="vendor/supabase.js"></script>
 <script src="vendor/pdf.min.js"></script>
 <script src="config.js"></script>
-<script src="common.js"></script>
+<script src="common.js?v=4"></script>
 <script>
 const $ = (id) => document.getElementById(id);
 let pubs = [], issues = [], stats = {}, rcounts = {};
@@ -194,10 +231,11 @@ function renderIssues() {
       list.length ? list.map(i => { const st = stats[i.id] || {}, rc = rcounts[i.id] || {};
         return `<div class="item"><div class="thumb" style="background-image:url('${esc(i.cover_url || "")}')"></div>
         <div><h4>${esc(i.title)}</h4>
-          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>
+          <div class="meta"><span class="pill ${i.published ? "" : "off"}">${i.published ? "Live" : "Draft"}</span><span class="pill ${i.requires_email ? "" : "off"}">${i.requires_email ? "Email required" : "Open to all"}</span>${i.unlisted ? '<span class="pill off">Hidden from library</span>' : ""}${i.allow_download ? '<span class="pill off">Download on</span>' : ""}
           ${esc(fmtDate(i.issue_date))} · ${i.page_count || "?"} pages · ${nf(st.opens)} opens · ${nf(rc.unique_emails)} emails</div></div>
         <div class="acts">
           <button class="btn small" data-a="edit" data-id="${i.id}">Links &amp; videos</button>
+          <button class="btn ghost small" data-a="info" data-id="${i.id}">Edit / replace PDF</button>
           <button class="btn ghost small" data-a="pub" data-id="${i.id}">${i.published ? "Unpublish" : "Publish"}</button>
           <button class="btn ghost small" data-a="gate" data-id="${i.id}">${i.requires_email ? "Make open" : "Require email"}</button>
           <button class="btn ghost small" data-a="share" data-id="${i.id}">Share / embed</button>
@@ -225,6 +263,7 @@ async function issueAction(a, i) {
     if (!i.published) toast("Note: this issue is still a draft — publish it so readers can open it.");
   }
   if (a === "edit") openEditor(i);
+  if (a === "info") openEdit(i);
   if (a === "del") {
     if (!confirm(`Delete "${i.title}"? This removes the issue, its PDF, links and stats. This cannot be undone.`)) return;
     if (i.pdf_path) await sb.storage.from("issue-pdfs").remove([i.pdf_path]);
@@ -234,6 +273,68 @@ async function issueAction(a, i) {
     issues = issues.filter(x => x.id !== i.id); renderIssues(); toast("Deleted");
   }
 }
+
+async function readPdfFile(file) {
+  const buf = await file.arrayBuffer();
+  const doc = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
+  const p1 = await doc.getPage(1); const v1 = p1.getViewport({ scale: 1 });
+  const vp = p1.getViewport({ scale: 800 / v1.width });
+  const cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
+  await p1.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+  const coverBlob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+  return { doc, v1, coverBlob };
+}
+const tooBig = (m) => /size|exceed|large/i.test(m) ? "The PDF is larger than the 500 MB upload limit. Please compress it and try again." : m;
+
+// ---------- edit an issue ----------
+let editing = null;
+function openEdit(i) {
+  editing = i;
+  $("ePub").innerHTML = pubs.map(p => `<option value="${p.id}" ${p.id === i.publication_id ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+  $("eTitle").value = i.title || ""; $("eDate").value = i.issue_date || ""; $("eDesc").value = i.description || "";
+  $("ePublished").checked = i.published; $("eEmail").checked = i.requires_email; $("eUnlisted").checked = i.unlisted; $("eDownload").checked = i.allow_download;
+  $("eStatus").textContent = ""; $("rStatus").textContent = ""; $("eFile").value = ""; $("eReplace").disabled = false;
+  $("editOv").classList.add("on");
+}
+$("editForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const patch = { publication_id: $("ePub").value, title: $("eTitle").value.trim(), issue_date: $("eDate").value || null,
+    description: $("eDesc").value.trim() || null, published: $("ePublished").checked, requires_email: $("eEmail").checked,
+    unlisted: $("eUnlisted").checked, allow_download: $("eDownload").checked };
+  if (!patch.title) { $("eStatus").textContent = "Please enter a title."; return; }
+  $("eStatus").textContent = "Saving…";
+  const { error } = await sb.from("issues").update(patch).eq("id", editing.id);
+  if (error) { $("eStatus").textContent = "Could not save: " + error.message; return; }
+  Object.assign(editing, patch); $("eStatus").textContent = "Saved."; renderIssues(); toast("Saved");
+};
+$("eReplace").onclick = async () => {
+  const file = $("eFile").files[0], i = editing;
+  if (!file) { $("rStatus").textContent = "Choose the new PDF file first."; return; }
+  const st = (t) => $("rStatus").textContent = t;
+  $("eReplace").disabled = true;
+  try {
+    st("Reading the new PDF…");
+    const { doc, v1, coverBlob } = await readPdfFile(file);
+    const stamp = Date.now(), pdfPath = `${i.id}-${stamp}.pdf`, coverPath = `${i.id}-${stamp}.jpg`;
+    st(`Uploading (${(file.size / 1048576).toFixed(1)} MB) — please keep this page open…`);
+    const up = await sb.storage.from("issue-pdfs").upload(pdfPath, file, { contentType: "application/pdf" });
+    if (up.error) throw new Error(tooBig(up.error.message));
+    const cu = await sb.storage.from("covers").upload(coverPath, coverBlob, { contentType: "image/jpeg" });
+    if (cu.error) throw new Error(cu.error.message);
+    const coverUrl = sb.storage.from("covers").getPublicUrl(coverPath).data.publicUrl;
+    const oldPdf = i.pdf_path, oldCover = (i.cover_url || "").split("/covers/")[1];
+    const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height };
+    const { error } = await sb.from("issues").update(patch).eq("id", i.id);
+    if (error) throw new Error(error.message);
+    if (oldPdf) await sb.storage.from("issue-pdfs").remove([oldPdf]);
+    if (oldCover) await sb.storage.from("covers").remove([decodeURIComponent(oldCover.split("?")[0])]);
+    Object.assign(i, patch);
+    const { data: hs } = await sb.from("hotspots").select("page_number").eq("issue_id", i.id).gt("page_number", doc.numPages);
+    st(`Done! The new PDF has ${doc.numPages} pages.` + (hs && hs.length ? ` Note: ${hs.length} link(s) were on pages that no longer exist — open "Links & videos" to check them.` : " Your links and videos are kept — open \"Links & videos\" to check they still sit in the right place."));
+    renderIssues(); toast("PDF replaced");
+  } catch (err) { st("Problem: " + err.message); }
+  $("eReplace").disabled = false;
+};
 
 function openNew() {
   $("nPub").innerHTML = pubs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
@@ -248,13 +349,7 @@ $("newForm").onsubmit = async (e) => {
   $("nGo").disabled = true;
   try {
     st("Reading the PDF…");
-    const buf = await file.arrayBuffer();
-    const doc = await pdfjsLib.getDocument({ data: buf.slice(0) }).promise;
-    const p1 = await doc.getPage(1); const v1 = p1.getViewport({ scale: 1 });
-    const vp = p1.getViewport({ scale: 800 / v1.width });
-    const cv = document.createElement("canvas"); cv.width = vp.width; cv.height = vp.height;
-    await p1.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
-    const coverBlob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.85));
+    const { doc, v1, coverBlob } = await readPdfFile(file);
 
     const id = crypto.randomUUID();
     const pub = pubs.find(p => p.id === $("nPub").value);
@@ -268,85 +363,131 @@ $("newForm").onsubmit = async (e) => {
     const coverUrl = sb.storage.from("covers").getPublicUrl(`${id}.jpg`).data.publicUrl;
     const { error } = await sb.from("issues").insert({ id, publication_id: pub.id, slug, title: $("nTitle").value.trim(), description: $("nDesc").value.trim() || null,
       issue_date: $("nDate").value || null, pdf_path: `${id}.pdf`, cover_url: coverUrl, page_count: doc.numPages,
-      page_width: v1.width, page_height: v1.height, requires_email: $("nEmail").checked, published: $("nPublish").checked });
+      page_width: v1.width, page_height: v1.height, requires_email: $("nEmail").checked, published: $("nPublish").checked,
+      unlisted: $("nUnlisted").checked, allow_download: $("nDownload").checked });
     if (error) throw new Error(error.message);
     st("Done!"); $("newOv").classList.remove("on"); toast("Issue uploaded"); await loadAll();
   } catch (err) { st("Problem: " + err.message); $("nGo").disabled = false; }
 };
 
 // ---------- links & videos editor ----------
-let ed = { issue: null, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null };
+let ed = { issue: null, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null, editId: null, strip: null, scanToken: 0 };
 async function openEditor(i) {
-  ed = { issue: i, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null };
+  ed = { issue: i, pdf: null, page: 1, hots: [], pdfLinks: {}, draft: null, editId: null, strip: null, scanToken: Date.now() };
   $("edTitle").textContent = "Links & videos — " + i.title;
-  $("edOv").classList.add("on"); $("edForm").style.display = "none"; $("edList").innerHTML = "Loading…";
+  $("edOv").classList.add("on"); $("edForm").style.display = "none"; $("edList").innerHTML = "Loading…"; $("edThumbs").innerHTML = "";
   const [{ data: signed }, { data: hots }] = await Promise.all([
     sb.storage.from("issue-pdfs").createSignedUrl(i.pdf_path, 3600),
     sb.from("hotspots").select("*").eq("issue_id", i.id)
   ]);
   ed.hots = hots || [];
   ed.pdf = await pdfjsLib.getDocument({ url: signed.signedUrl }).promise;
+  const p1 = await ed.pdf.getPage(1), v = p1.getViewport({ scale: 1 });
+  ed.strip = thumbStrip($("edThumbs"), ed.pdf, { width: 84, aspect: v.height / v.width, onPick: (n) => showEdPage(n) });
   showEdPage(1);
+  scanAllPdfLinks(ed.scanToken);
+}
+// Count the links in every page (in the background) so the page pictures can show "3 links"
+async function scanAllPdfLinks(token) {
+  for (let n = 1; n <= ed.pdf.numPages; n++) {
+    if (ed.scanToken !== token) return;
+    if (!ed.pdfLinks[n]) { try { ed.pdfLinks[n] = await pdfLinks(ed.pdf, await ed.pdf.getPage(n)); } catch (e) { ed.pdfLinks[n] = []; } }
+    updateBadge(n);
+  }
+}
+function updateBadge(n) {
+  if (!ed.strip) return;
+  const c = ed.hots.filter(h => h.page_number === n).length + (ed.pdfLinks[n] || []).length;
+  ed.strip.setBadge(n, c ? `${c} link${c === 1 ? "" : "s"}` : "");
 }
 async function showEdPage(n) {
   if (!ed.pdf) return;
-  ed.page = Math.max(1, Math.min(ed.pdf.numPages, n)); ed.draft = null; $("edForm").style.display = "none";
+  ed.page = Math.max(1, Math.min(ed.pdf.numPages, n)); ed.draft = null; ed.editId = null; $("edForm").style.display = "none";
   $("edPage").textContent = `Page ${ed.page} of ${ed.pdf.numPages}`;
+  if (ed.strip) ed.strip.setActive([ed.page]);
   const page = await ed.pdf.getPage(ed.page);
   const base = page.getViewport({ scale: 1 });
   const vp = page.getViewport({ scale: 1400 / base.width });
   const cv = $("edCanvas"); cv.width = vp.width; cv.height = vp.height;
   await page.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
-  const anns = await page.getAnnotations().catch(() => []);
-  ed.pdfLinks[ed.page] = anns.filter(a => a.subtype === "Link" && a.url).map(a => {
-    const [x1, y1, x2, y2] = base.convertToViewportRectangle(a.rect);
-    return { x: Math.min(x1, x2) / base.width, y: Math.min(y1, y2) / base.height, w: Math.abs(x2 - x1) / base.width, h: Math.abs(y2 - y1) / base.height, url: a.url };
-  });
+  if (!ed.pdfLinks[ed.page]) ed.pdfLinks[ed.page] = await pdfLinks(ed.pdf, page);
+  updateBadge(ed.page);
   drawBoxes();
 }
+const hotLabel = (h) => h.kind === "page" ? `→ Page ${h.target_page}` : h.kind === "video" ? (h.video_mode === "overlay" ? "▶ Video (pop-up)" : h.video_mode === "inline" ? "▶ Video (on page)" : "▶ Video (auto-plays)") : "Link";
+const hotCls = (h) => h.kind === "video" ? "vid" : h.kind === "page" ? "page" : "";
 function boxHtml(h, cls, label) {
   return `<div class="box ${cls}" style="left:${h.x * 100}%;top:${h.y * 100}%;width:${h.w * 100}%;height:${h.h * 100}%">${label ? `<span>${esc(label)}</span>` : ""}</div>`;
 }
 function drawBoxes() {
   const mine = ed.hots.filter(h => h.page_number === ed.page), pdfl = ed.pdfLinks[ed.page] || [];
   $("edBoxes").innerHTML = pdfl.map(h => boxHtml(h, "pdf")).join("") +
-    mine.map(h => boxHtml(h, h.kind === "video" ? "vid" : "", h.kind === "video" ? "▶ Video" : "Link")).join("") +
-    (ed.draft ? boxHtml(ed.draft, "draft") : "");
-  $("edList").innerHTML = (mine.length || pdfl.length) ? mine.map(h => `<div><span>${h.kind === "video" ? "▶ " : "🔗 "}${esc(h.label || h.url)}</span><button class="btn danger small" data-del="${h.id}">Remove</button></div>`).join("") +
-    pdfl.map(h => `<div><span class="meta">From PDF: ${esc(h.url)}</span></div>`).join("") : `<p class="meta">Nothing clickable on this page yet.</p>`;
+    mine.map(h => boxHtml(h, hotCls(h) + (h.id === ed.editId ? " sel" : ""), hotLabel(h))).join("") +
+    (ed.draft && !ed.editId ? boxHtml(ed.draft, "draft") : "");
+  $("edList").innerHTML = (mine.length || pdfl.length) ? mine.map(h => `<div><span>${esc(hotLabel(h))}: ${esc(h.label || h.url || "")}</span><span class="row" style="gap:4px"><button class="btn ghost small" data-edit="${h.id}">Edit</button><button class="btn danger small" data-del="${h.id}">Remove</button></span></div>`).join("") +
+    pdfl.map(h => `<div><span class="meta">From PDF: ${esc(h.kind === "page" ? "goes to page " + h.target_page : h.url)}</span></div>`).join("") : `<p class="meta">Nothing clickable on this page yet.</p>`;
   $("edList").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const { error } = await sb.from("hotspots").delete().eq("id", b.dataset.del);
     if (error) return toast(error.message);
-    ed.hots = ed.hots.filter(h => h.id !== b.dataset.del); drawBoxes();
+    ed.hots = ed.hots.filter(h => h.id !== b.dataset.del); ed.editId = null; $("edForm").style.display = "none"; drawBoxes(); updateBadge(ed.page);
   });
+  $("edList").querySelectorAll("[data-edit]").forEach(b => b.onclick = () => openHotForm(ed.hots.find(h => h.id === b.dataset.edit)));
+}
+function setKind(kind) {
+  document.querySelector(`input[name=hk][value=${kind}]`).checked = true;
+  $("hUrlRow").style.display = kind === "page" ? "none" : "";
+  $("hPageRow").style.display = kind === "page" ? "" : "none";
+  $("hVidRow").style.display = kind === "video" ? "" : "none";
+  $("hUrlLbl").textContent = kind === "video" ? "Video address (YouTube, Vimeo or .mp4)" : "Web address";
+}
+document.querySelectorAll("input[name=hk]").forEach(r => r.onchange = () => r.checked && setKind(r.value));
+function openHotForm(h) {
+  ed.editId = h ? h.id : null;
+  $("hFormTitle").textContent = h ? "Edit clickable area" : "New clickable area";
+  setKind(h ? h.kind : "link");
+  $("hUrl").value = h && h.url ? h.url : ""; $("hPage").value = h && h.target_page ? h.target_page : "";
+  $("hLabel").value = h && h.label ? h.label : ""; $("hStatus").textContent = "";
+  document.querySelector(`input[name=vm][value=${h && h.video_mode ? h.video_mode : "overlay"}]`).checked = true;
+  $("edForm").style.display = "block"; drawBoxes();
+  (h && h.kind === "page" ? $("hPage") : $("hUrl")).focus();
 }
 $("edPrev").onclick = () => showEdPage(ed.page - 1);
 $("edNext").onclick = () => showEdPage(ed.page + 1);
 (function dragToDraw() {
   const box = $("pagebox"); let start = null;
   const pt = (e) => { const r = box.getBoundingClientRect(); return { x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) }; };
-  box.addEventListener("pointerdown", (e) => { start = pt(e); box.setPointerCapture(e.pointerId); ed.draft = null; });
+  box.addEventListener("pointerdown", (e) => { start = pt(e); box.setPointerCapture(e.pointerId); ed.draft = null; ed.editId = null; });
   box.addEventListener("pointermove", (e) => { if (!start) return; const p = pt(e);
     ed.draft = { x: Math.min(start.x, p.x), y: Math.min(start.y, p.y), w: Math.abs(p.x - start.x), h: Math.abs(p.y - start.y) }; drawBoxes(); });
   box.addEventListener("pointerup", () => { start = null;
     if (!ed.draft || ed.draft.w < 0.015 || ed.draft.h < 0.01) { ed.draft = null; drawBoxes(); return; }
-    $("edForm").style.display = "block"; $("hUrl").value = ""; $("hLabel").value = ""; $("hStatus").textContent = ""; $("hUrl").focus(); });
+    openHotForm(null); });
 })();
-document.querySelectorAll('input[name=hk]').forEach(r => r.onchange = () => {
-  $("hUrlLbl").textContent = r.value === "video" && r.checked ? "Video address (YouTube, Vimeo or .mp4)" : "Web address";
-});
-$("hCancel").onclick = () => { ed.draft = null; $("edForm").style.display = "none"; drawBoxes(); };
+$("hCancel").onclick = () => { ed.draft = null; ed.editId = null; $("edForm").style.display = "none"; drawBoxes(); };
 $("hSave").onclick = async () => {
-  let url = $("hUrl").value.trim();
-  if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
-  const kind = document.querySelector('input[name=hk]:checked').value;
-  try { new URL(url); } catch (e) { $("hStatus").textContent = "Please enter a full web address."; return; }
-  if (kind === "video" && !videoEmbed(url)) { $("hStatus").textContent = "That doesn't look like a YouTube, Vimeo or .mp4 link."; return; }
-  const row = { issue_id: ed.issue.id, page_number: ed.page, ...ed.draft, kind, url, label: $("hLabel").value.trim() || null };
-  const { data, error } = await sb.from("hotspots").insert(row).select().single();
-  if (error) { $("hStatus").textContent = error.message; return; }
-  ed.hots.push(data); ed.draft = null; $("edForm").style.display = "none"; drawBoxes(); toast("Saved");
+  const kind = document.querySelector("input[name=hk]:checked").value;
+  const row = { kind, label: $("hLabel").value.trim() || null, url: null, target_page: null, video_mode: "overlay" };
+  if (kind === "page") {
+    const n = parseInt($("hPage").value, 10);
+    if (!n || n < 1 || n > ed.pdf.numPages) { $("hStatus").textContent = `Enter a page number from 1 to ${ed.pdf.numPages}.`; return; }
+    row.target_page = n;
+  } else {
+    let url = $("hUrl").value.trim();
+    if (url && !/^https?:\/\//i.test(url)) url = "https://" + url;
+    try { new URL(url); } catch (e) { $("hStatus").textContent = "Please enter a full web address."; return; }
+    if (kind === "video" && !videoEmbed(url)) { $("hStatus").textContent = "That doesn't look like a YouTube, Vimeo or .mp4 link."; return; }
+    row.url = url;
+    if (kind === "video") row.video_mode = document.querySelector("input[name=vm]:checked").value;
+  }
+  let res;
+  if (ed.editId) res = await sb.from("hotspots").update(row).eq("id", ed.editId).select().single();
+  else res = await sb.from("hotspots").insert({ issue_id: ed.issue.id, page_number: ed.page, ...ed.draft, ...row }).select().single();
+  if (res.error) { $("hStatus").textContent = res.error.message; return; }
+  if (ed.editId) ed.hots = ed.hots.map(h => h.id === ed.editId ? res.data : h); else ed.hots.push(res.data);
+  ed.draft = null; ed.editId = null; $("edForm").style.display = "none"; drawBoxes(); updateBadge(ed.page); toast("Saved");
 };
+// stop the background link count when the editor closes
+$("edOv").querySelector("[data-close]").addEventListener("click", () => { ed.scanToken = 0; });
 
 // ---------- stats ----------
 async function renderStats() {
