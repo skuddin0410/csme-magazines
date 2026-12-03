@@ -1,6 +1,7 @@
 "use client";
 import { loadPdfjs, pdfLinks, type PdfDoc } from "./pdf";
 import { sb } from "./supabase";
+import { slugify } from "./util";
 import type { Hot } from "./types";
 
 export const isPdf = (f?: File | null) => !!f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name));
@@ -65,4 +66,62 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
   const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: links }).eq("id", issueId);
   if (error) throw new Error(error.message);
   return links;
+}
+
+// ---------- upload a new issue (same steps as before: PDF → cover → issue row → fast pages) ----------
+export type NewIssue = { pubId: string; pubSlug: string; title: string; date: string; desc: string; csTitle: string;
+  email: boolean; publish: boolean; unlisted: boolean; download: boolean; featured: boolean };
+
+export async function uploadNewIssue(file: File, f: NewIssue, status: (t: string, pct?: number) => void) {
+  status("Reading the PDF…", 2);
+  const { doc, v1, coverBlob } = await readPdfFile(file);
+  const id = crypto.randomUUID();
+  const slug = slugify(`${f.pubSlug} ${f.title}`) + "-" + id.slice(0, 4);
+  const db = sb();
+  status(`Uploading the PDF (${(file.size / 1048576).toFixed(1)} MB)…`, 5);
+  const up = await db.storage.from("issue-pdfs").upload(`${id}.pdf`, file, { contentType: "application/pdf" });
+  if (up.error) throw new Error(tooBig(up.error.message));
+  status("Saving the cover…", 20);
+  const cu = await db.storage.from("covers").upload(`${id}.jpg`, coverBlob, { contentType: "image/jpeg", upsert: true });
+  if (cu.error) throw new Error(cu.error.message);
+  const coverUrl = db.storage.from("covers").getPublicUrl(`${id}.jpg`).data.publicUrl;
+  // saved as a draft until the fast pages are made, then published if asked
+  const { error } = await db.from("issues").insert({ id, publication_id: f.pubId, slug, title: f.title.trim(), description: f.desc.trim() || null,
+    issue_date: f.date || null, pdf_path: `${id}.pdf`, cover_url: coverUrl, page_count: doc.numPages,
+    page_width: v1.width, page_height: v1.height, requires_email: f.email, published: false,
+    unlisted: f.unlisted, allow_download: f.download, featured: f.featured, cover_story_title: f.csTitle.trim() || null });
+  if (error) throw new Error(error.message);
+  try {
+    await makePages(id, doc, (n, N) => status(`Making fast-loading pages: ${n} of ${N}`, 25 + (n / N) * 72));
+  } catch (e) {
+    // the issue is saved; it still works from the PDF and can be sped up later
+    if (f.publish) await db.from("issues").update({ published: true }).eq("id", id);
+    throw new Error(`The issue was saved, but making fast pages stopped (${(e as Error).message}). Open it and press “Speed up” to finish.`);
+  }
+  if (f.publish) { const r = await db.from("issues").update({ published: true }).eq("id", id); if (r.error) throw new Error(r.error.message); }
+  status("Done!", 100);
+  return { id, slug };
+}
+
+// ---------- replace an issue's PDF (links, videos, stats and the issue link stay) ----------
+export async function replaceIssuePdf(i: { id: string; pdf_path?: string | null; cover_url?: string | null }, file: File, status: (t: string) => void) {
+  const db = sb();
+  status("Reading the new PDF…");
+  const { doc, v1, coverBlob } = await readPdfFile(file);
+  const stamp = Date.now(), pdfPath = `${i.id}-${stamp}.pdf`, coverPath = `${i.id}-${stamp}.jpg`;
+  status(`Uploading (${(file.size / 1048576).toFixed(1)} MB) — please keep this page open…`);
+  const up = await db.storage.from("issue-pdfs").upload(pdfPath, file, { contentType: "application/pdf" });
+  if (up.error) throw new Error(tooBig(up.error.message));
+  const cu = await db.storage.from("covers").upload(coverPath, coverBlob, { contentType: "image/jpeg" });
+  if (cu.error) throw new Error(cu.error.message);
+  const coverUrl = db.storage.from("covers").getPublicUrl(coverPath).data.publicUrl;
+  const oldPdf = i.pdf_path, oldCover = (i.cover_url || "").split("/covers/")[1];
+  const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height, pages_ready: false, pdf_links: null };
+  const { error } = await db.from("issues").update(patch).eq("id", i.id);
+  if (error) throw new Error(error.message);
+  if (oldPdf) await db.storage.from("issue-pdfs").remove([oldPdf]);
+  if (oldCover) await db.storage.from("covers").remove([decodeURIComponent(oldCover.split("?")[0])]);
+  const { data: hs } = await db.from("hotspots").select("page_number").eq("issue_id", i.id).gt("page_number", doc.numPages);
+  const links = await makePages(i.id, doc, (n, N) => status(`Making fast-loading pages: ${n} of ${N} — please keep this page open…`));
+  return { patch: { ...patch, pages_ready: true, pdf_links: links }, pages: doc.numPages as number, lostLinks: hs?.length || 0 };
 }

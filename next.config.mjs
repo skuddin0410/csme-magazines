@@ -15,6 +15,7 @@ const nextConfig = {
       // The reader can be embedded on canadiansme.ca and other sites
       { source: "/read", headers: [{ key: "Content-Security-Policy", value: "frame-ancestors *" }] },
       { source: "/admin", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "X-Robots-Tag", value: "noindex" }] },
+      { source: "/admin/:path*", headers: [{ key: "X-Frame-Options", value: "DENY" }, { key: "X-Robots-Tag", value: "noindex" }] },
       { source: "/vendor/:path*", headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }] },
     ];
   },

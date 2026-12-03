@@ -6,7 +6,7 @@ import { pdfLinks, thumbStrip, type PdfDoc, type ThumbStrip } from "@/lib/pdf";
 import { sb } from "@/lib/supabase";
 import type { Hot, Issue } from "@/lib/types";
 import { videoEmbed } from "@/lib/util";
-import type { Toast } from "./Admin";
+import type { Toast } from "./AdminContext";
 
 type Box = { x: number; y: number; w: number; h: number };
 type Kind = "link" | "page" | "video";
