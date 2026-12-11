@@ -23,6 +23,14 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
     let alive = true;
 
     const EMBED = embedParam || window.self !== window.top;
+    // Pages that may show issues without asking for an email (the Show website). Must match the open-issue function.
+    const NO_EMAIL_ORIGINS = ["https://smbshow.ca", "https://www.smbshow.ca"];
+    const embedFrom = (() => {
+      if (window.self === window.top) return "";
+      try { const o = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins; if (o && o.length) return o[o.length - 1]; } catch { /* */ }
+      try { return document.referrer ? new URL(document.referrer).origin : ""; } catch { return ""; }
+    })();
+    const noEmailNeeded = NO_EMAIL_ORIGINS.includes(embedFrom);
     if (EMBED) root.classList.add("embed");
     const store = {
       get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -72,7 +80,7 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
       $("title").innerHTML = `<b>${esc(issue.publications.name)}</b><small>${esc(issue.title)}${issue.issue_date ? " · " + esc(fmtDate(issue.issue_date)) : ""}</small>`;
       const hs = await sb().from("hotspots").select("*").eq("issue_id", issue.id);
       ((hs.data || []) as Hot[]).forEach((h) => (hotsByPage[h.page_number!] ||= []).push(h));
-      if (issue.requires_email && !readerEmail) showGate(); else openIssue(readerEmail);
+      if (issue.requires_email && !readerEmail && !noEmailNeeded) showGate(); else openIssue(readerEmail);
     }
 
     function showGate() {
@@ -98,7 +106,7 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
       try {
         res = await fetch(SUPABASE_URL + "/functions/v1/open-issue", { method: "POST",
           headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
-          body: JSON.stringify({ issue_id: issue.id, email: email || "", name: name || null, consent: !!consent }) });
+          body: JSON.stringify({ issue_id: issue.id, email: email || "", name: name || null, consent: !!consent, embed_from: embedFrom }) });
       } catch { $("gerr").textContent = "Connection problem. Please try again."; $("msg").textContent = ""; return false; }
       const out = await res.json().catch(() => ({}));
       if (!alive) return false;
