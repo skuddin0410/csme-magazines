@@ -23,14 +23,13 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
     let alive = true;
 
     const EMBED = embedParam || window.self !== window.top;
-    // Pages that may show issues without asking for an email (the Show website). Must match the open-issue function.
-    const NO_EMAIL_ORIGINS = ["https://smbshow.ca", "https://www.smbshow.ca"];
+    // When embedded in another page, tell the server which page that is. The server (open-issue) decides
+    // which sites may skip the email prompt; if it says no, the email form is shown as usual.
     const embedFrom = (() => {
       if (window.self === window.top) return "";
       try { const o = (window.location as Location & { ancestorOrigins?: DOMStringList }).ancestorOrigins; if (o && o.length) return o[o.length - 1]; } catch { /* */ }
       try { return document.referrer ? new URL(document.referrer).origin : ""; } catch { return ""; }
     })();
-    const noEmailNeeded = NO_EMAIL_ORIGINS.includes(embedFrom);
     if (EMBED) root.classList.add("embed");
     const store = {
       get(k: string) { try { return localStorage.getItem(k); } catch { return null; } },
@@ -80,7 +79,7 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
       $("title").innerHTML = `<b>${esc(issue.publications.name)}</b><small>${esc(issue.title)}${issue.issue_date ? " · " + esc(fmtDate(issue.issue_date)) : ""}</small>`;
       const hs = await sb().from("hotspots").select("*").eq("issue_id", issue.id);
       ((hs.data || []) as Hot[]).forEach((h) => (hotsByPage[h.page_number!] ||= []).push(h));
-      if (issue.requires_email && !readerEmail && !noEmailNeeded) showGate(); else openIssue(readerEmail);
+      if (issue.requires_email && !readerEmail && !embedFrom) showGate(); else openIssue(readerEmail);
     }
 
     function showGate() {
