@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { issueHref, shortName, useAdmin } from "@/components/admin/AdminContext";
-import { Check, DropZone } from "@/components/admin/IssueForms";
+import { Check, DropZone, ShareBox } from "@/components/admin/IssueForms";
+import { allLinks, linkAddress, linkType } from "@/lib/links";
 import { fileSize, isPdf, uploadNewIssue } from "@/lib/adminPdf";
 import type { Issue } from "@/lib/types";
 
@@ -16,7 +17,7 @@ export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ pub: "", title: "", date: "", desc: "", csTitle: "", email: true, publish: true, unlisted: false, download: false, featured: false });
   const [err, setErr] = useState("");
-  const [run, setRun] = useState<{ busy: boolean; text: string; pct: number; done?: Issue | null; failed?: boolean }>({ busy: false, text: "", pct: 0 });
+  const [run, setRun] = useState<{ busy: boolean; text: string; pct: number; done?: Issue | null; failed?: boolean; links?: Record<string, unknown> }>({ busy: false, text: "", pct: 0 });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setErr(""); };
 
   // start with the magazine you're working on
@@ -54,7 +55,7 @@ export default function UploadPage() {
         email: f.email, publish: f.publish, unlisted: f.unlisted, download: f.download, featured: f.featured },
         (text, pct) => setRun((x) => ({ ...x, text, pct: pct ?? x.pct })));
       const fresh = await loadAll();
-      setRun({ busy: false, text: "Done!", pct: 100, done: fresh.issues.find((x) => x.id === r.id) || null });
+      setRun({ busy: false, text: "Done!", pct: 100, done: fresh.issues.find((x) => x.id === r.id) || null, links: r.links });
       toast("Issue uploaded");
     } catch (e) {
       await loadAll();
@@ -131,7 +132,9 @@ export default function UploadPage() {
             <div className="a-bar big"><div style={{ width: run.pct + "%", background: run.failed ? "#b42318" : run.done ? "#1d6b3a" : undefined }} /></div>
             <p className="status" role="status">{run.text}</p>
           </>}
-          {run.done && <div className="a-formfoot"><Link className="btn" href={issueHref(run.done)}>Open the issue</Link><Link className="btn ghost" href={issueHref(run.done, "links")}>Add links &amp; videos</Link><button className="btn ghost" type="button" onClick={() => { setFile(null); setF((x) => ({ ...x, title: "", date: "", desc: "", csTitle: "" })); setRun({ busy: false, text: "", pct: 0 }); setStep(1); }}>Upload another</button></div>}
+          {run.done && <FoundLinks links={run.links} />}
+          {run.done && <div className="a-card" style={{ background: "#fbfaf6", marginTop: 16 }}><h2>Share &amp; embed</h2><ShareBox issue={run.done} toast={toast} compact /></div>}
+          {run.done && <div className="a-formfoot"><Link className="btn" href={issueHref(run.done)}>Open the issue</Link><Link className="btn ghost" href={issueHref(run.done, "links")}>See all links</Link><button className="btn ghost" type="button" onClick={() => { setFile(null); setF((x) => ({ ...x, title: "", date: "", desc: "", csTitle: "" })); setRun({ busy: false, text: "", pct: 0 }); setStep(1); }}>Upload another</button></div>}
           {run.failed && <div className="a-formfoot"><Link className="btn" href="/admin/issues">Go to issues</Link><button className="btn ghost" type="button" onClick={() => setRun({ busy: false, text: "", pct: 0 })}>Try again</button></div>}
         </>}
 
@@ -143,6 +146,20 @@ export default function UploadPage() {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+// what the scan found, by type, with the first few addresses
+function FoundLinks({ links }: { links?: Record<string, unknown> }) {
+  const all = allLinks(links);
+  const by = (t: string) => all.filter((h) => linkType(h) === t).length;
+  const sites = [...new Set(all.filter((h) => h.kind !== "page").map(linkAddress))];
+  return (
+    <div className="a-found">
+      <b>🔗 {all.length ? `${all.length} link${all.length === 1 ? "" : "s"} found and made clickable` : "No links were found in this PDF"}</b>
+      {all.length > 0 && <span>{[["Website", "websites"], ["Email", "emails"], ["Goes to a page", "contents / page links"], ["Video", "videos"]].map(([t, n]) => by(t) ? `${by(t)} ${n}` : "").filter(Boolean).join(" · ")}</span>}
+      {sites.length > 0 && <span className="meta">{sites.slice(0, 6).join(", ")}{sites.length > 6 ? ` and ${sites.length - 6} more` : ""}</span>}
     </div>
   );
 }

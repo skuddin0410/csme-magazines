@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Pills, RowMenu } from "@/components/admin/IssueBits";
 import { issueHref, nfmt, shortName, useAdmin } from "@/components/admin/AdminContext";
+import { countLinks } from "@/lib/links";
 import { fmtDate } from "@/lib/util";
 
 const FILTERS = [["all", "All"], ["live", "Live"], ["drafts", "Drafts"], ["slow", "Slow to open"], ["hidden", "Hidden from library"], ["featured", "Featured"]] as const;
@@ -74,7 +75,7 @@ export default function IssuesPage() {
 
       <div className="a-card a-tablewrap" style={{ padding: 0 }}>
         <table className="a-table">
-          <thead><tr><th>Issue</th><th>Magazine</th><th>Status</th><th>Reader access</th><th className="n">Opens</th><th className="n">Emails</th><th /></tr></thead>
+          <thead><tr><th>Issue</th><th>Magazine</th><th>Status</th><th>Reader access</th><th className="n">Links</th><th className="n">Opens</th><th className="n">Emails</th><th /></tr></thead>
           <tbody>
             {rows.map((i) => (
               <tr key={i.id}>
@@ -82,6 +83,7 @@ export default function IssuesPage() {
                 <td>{shortName(pubOf(i))}</td>
                 <td><Pills i={i} /></td>
                 <td>{i.requires_email ? "Email required" : "Open to all"}{i.unlisted ? <><br /><small className="meta">Hidden from library</small></> : null}</td>
+                <td className="n"><Link href={issueHref(i, "links")} title="See all links">{i.pdf_links ? nfmt(countLinks(i.pdf_links)) : "—"}</Link></td>
                 <td className="n"><b>{nfmt(stats[i.id]?.opens)}</b></td>
                 <td className="n">{nfmt(rcounts[i.id]?.unique_emails)}</td>
                 <td className="n" style={{ whiteSpace: "nowrap" }}><Link className="btn ghost small" href={issueHref(i)}>Open</Link> <RowMenu i={i} /></td>

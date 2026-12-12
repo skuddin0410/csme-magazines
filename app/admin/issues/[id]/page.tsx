@@ -8,9 +8,10 @@ import { DropZone, ShareBox } from "@/components/admin/IssueForms";
 import { isPdf, replaceIssuePdf } from "@/lib/adminPdf";
 import { sb } from "@/lib/supabase";
 import type { Hot, Issue } from "@/lib/types";
+import { allLinks, countLinks, linkAddress, linksUpToDate, linkType, removedOf } from "@/lib/links";
 import { fmtDate, mins, TOPIC_NAMES } from "@/lib/util";
 
-const TABS = [["details", "Details"], ["links", "Links & videos"], ["share", "Share & embed"], ["stats", "Stats"], ["pdf", "Replace PDF"]] as const;
+const TABS = [["details", "Details"], ["links", "Links"], ["share", "Share & embed"], ["stats", "Stats"], ["pdf", "Replace PDF"]] as const;
 type Tab = typeof TABS[number][0];
 
 export default function IssuePage() {
@@ -34,7 +35,7 @@ export default function IssuePage() {
         <div className="a-grow">
           <div className="a-kick" style={{ color: (pub?.accent_color as string) || "#002364" }}>{pub?.name}</div>
           <h1>{issue.title}</h1>
-          <div className="a-pills"><Pills i={issue} /><span className="a-pill mute">{issue.requires_email ? "Email required" : "Open to all"}</span>
+          <div className="a-pills"><Pills i={issue} /><span className="a-pill mute">{issue.requires_email ? "Email required" : "Open to all"}</span>{issue.pdf_links ? <button type="button" className="a-pill blue a-pillbtn" onClick={() => go("links")}>🔗 {nfmt(countLinks(issue.pdf_links))} links</button> : null}
             <span className="meta">{issue.page_count || "?"} pages{issue.issue_date ? " · " + fmtDate(issue.issue_date) : ""} · {nfmt(data.stats[issue.id]?.opens)} opens</span></div>
         </div>
         <div className="a-actions"><a className="btn ghost" href={`/read?issue=${encodeURIComponent(issue.slug)}`} target="_blank" rel="noopener">View as reader ↗</a><button className="btn" type="button" onClick={() => go("share")}>Share / embed</button></div>
@@ -144,40 +145,122 @@ function SpeedCard({ issue: i }: { issue: Issue }) {
   );
 }
 
-// ---------- links & videos ----------
-type LinkRow = { kind: string; url: string; clicks: number };
+// ---------- every link in the issue, in one place ----------
+type ClickRow = { kind: string; url: string; clicks: number };
+type Row = Hot & { page_number: number; source: "pdf" | "text" | "you" };
+const SRC = { pdf: "Link in the PDF", text: "Printed address", you: "Added by you" };
+const FILTERS = [["all", "All"], ["Website", "Websites"], ["Email", "Emails"], ["Goes to a page", "Contents / page links"], ["Video", "Videos"], ["you", "Added by you"]] as const;
+
 function LinksTab({ issue: i }: { issue: Issue }) {
-  const { openLinks, linking } = useAdmin();
+  const { openLinks, linking, speed, findLinks, patchIssue, toast } = useAdmin();
   const [hots, setHots] = useState<Hot[] | null>(null);
   const [clicks, setClicks] = useState<Record<string, number>>({});
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState<string>("all");
+  const [group, setGroup] = useState(false);
+  const [showOff, setShowOff] = useState(false);
   const load = useCallback(async () => {
     const [h, l] = await Promise.all([
       sb().from("hotspots").select("*").eq("issue_id", i.id).order("page_number"),
       sb().from("issue_top_links").select("*").eq("issue_id", i.id),
     ]);
     setHots((h.data || []) as Hot[]);
-    setClicks(Object.fromEntries(((l.data || []) as LinkRow[]).map((x) => [x.url, x.clicks])));
+    setClicks(Object.fromEntries(((l.data || []) as ClickRow[]).map((x) => [x.url, x.clicks])));
   }, [i.id]);
   useEffect(() => { if (!linking) load(); }, [linking, load]); // reload after the page editor closes
-  const fromPdf = Object.values(i.pdf_links || {}).reduce((a, l) => a + (l?.length || 0), 0);
-  const typeName = (h: Hot) => h.kind === "page" ? "Goes to a page" : h.kind === "video" ? `▶ Video (${h.video_mode === "overlay" ? "pop-up" : h.video_mode === "inline" ? "on page" : "auto-plays"})` : "Website link";
+
+  const listed = !!i.pdf_links;
+  const removed = removedOf(i.pdf_links);
+  const rows: Row[] = [
+    ...allLinks(i.pdf_links).map((h) => ({ ...h, source: (h.src === "text" ? "text" : "pdf") as Row["source"] })),
+    ...(hots || []).map((h) => ({ ...h, page_number: h.page_number || 0, source: "you" as const })),
+  ].sort((a, b) => a.page_number - b.page_number);
+  const ql = q.trim().toLowerCase();
+  const shown = rows.filter((r) => (filter === "all" || (filter === "you" ? r.source === "you" : linkType(r) === filter))
+    && (!ql || `${r.url || ""} ${r.label || ""} page ${r.page_number}`.toLowerCase().includes(ql)));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => (k === "you" ? r.source === "you" : linkType(r) === k)).length]));
+  const groups = Object.values(shown.reduce((acc, r) => {
+    const key = r.kind === "page" ? "page:" + r.target_page : r.url || "";
+    (acc[key] ||= { r, pages: [] as number[] }).pages.push(r.page_number);
+    return acc;
+  }, {} as Record<string, { r: Row; pages: number[] }>)).sort((a, b) => b.pages.length - a.pages.length);
+
+  async function turnOff(r: Row) {
+    const next = { ...(i.pdf_links || {}), _removed: [...removed, { page: r.page_number, url: r.kind === "page" ? null : r.url, target_page: r.kind === "page" ? r.target_page : null }] };
+    if (await patchIssue(i.id, { pdf_links: next })) toast("Link turned off — readers won’t see it");
+  }
+  async function turnOn(k: number) {
+    const next = { ...(i.pdf_links || {}), _removed: removed.filter((_, j) => j !== k) };
+    if (await patchIssue(i.id, { pdf_links: next })) toast("Link turned back on");
+  }
+  async function delMine(r: Row) {
+    if (!confirm("Remove this link?")) return;
+    const { error } = await sb().from("hotspots").delete().eq("id", r.id!);
+    if (error) return toast(error.message);
+    setHots((h) => (h || []).filter((x) => x.id !== r.id)); toast("Removed");
+  }
+  function csv() {
+    const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const lines = [["Page", "Type", "Address", "Label", "Found as", "Clicks"].map(cell).join(",")].concat(
+      rows.map((r) => [r.page_number, linkType(r), linkAddress(r), r.label, SRC[r.source], r.kind === "page" ? "" : clicks[r.url || ""] || 0].map(cell).join(",")));
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob(["\ufeff" + lines.join("\n")], { type: "text/csv" }));
+    a.download = `${i.slug}-links.csv`; a.click();
+  }
+  const href = (r: Hot) => r.kind === "page" ? `/read?issue=${encodeURIComponent(i.slug)}&page=${r.target_page}` : r.url || "#";
+  const busy = speed.running;
+
   return (
     <section className="a-card">
       <div className="a-cardhead">
-        <div><h2>Links &amp; videos</h2><p className="meta" style={{ margin: 0 }}>{i.pages_ready ? `${fromPdf} link${fromPdf === 1 ? "" : "s"} come from the PDF automatically · ` : "Links inside the PDF work automatically · "}{hots ? hots.length : "…"} added by you</p></div>
-        <button className="btn" type="button" onClick={() => openLinks(i)}>Open page editor</button>
+        <div><h2>All links</h2>
+          <p className="meta" style={{ margin: 0 }}>{listed ? <>Found automatically: <b>{nfmt(rows.filter((r) => r.source !== "you").length)}</b> · added by you: <b>{hots ? hots.length : "…"}</b>{removed.length ? <> · turned off: {removed.length}</> : null}</> : "The links in this PDF haven’t been listed yet."}</p></div>
+        <div className="a-actions">
+          <button className="btn ghost small" type="button" disabled={busy} onClick={() => findLinks([i])}>{busy && speed.mode === "links" ? "Finding links…" : listed ? "Scan the PDF again" : "Find links now"}</button>
+          {rows.length > 0 && <button className="btn ghost small" type="button" onClick={csv}>Download list (CSV)</button>}
+          <button className="btn small" type="button" onClick={() => openLinks(i)}>+ Add a link or video</button>
+        </div>
       </div>
-      <p className="a-note">In the page editor, drag a box over an ad, logo or contents line, then choose: open a website, go to a page, or play a video.</p>
-      {hots === null ? <p className="meta">Loading…</p> : hots.length ? (
+      {listed && !linksUpToDate(i.pdf_links) && <p className="a-note">This issue was scanned before printed web and email addresses were detected. Press <b>Scan the PDF again</b> to find those too — links you turned off stay off.</p>}
+      {!listed && <p className="a-note">Press <b>Find links now</b> to list every website, email and contents link in the PDF, including addresses printed as text. Takes a few seconds; readers can click them straight away.</p>}
+
+      {rows.length > 0 && <>
+        <div className="a-tools" style={{ marginTop: 12 }}>
+          <label className="sr" htmlFor="lsearch">Search links</label>
+          <input id="lsearch" type="search" placeholder="Search links…" value={q} onChange={(e) => setQ(e.target.value)} />
+          {FILTERS.map(([k, label]) => counts[k] > 0 || k === "all" ? <button key={k} type="button" className={"a-chip" + (filter === k ? " on" : "")} aria-pressed={filter === k} onClick={() => setFilter(k)}>{label} <em>{counts[k]}</em></button> : null)}
+          <label className="a-inline" style={{ marginLeft: "auto" }}><input type="checkbox" checked={group} onChange={(e) => setGroup(e.target.checked)} /> Group the same address</label>
+        </div>
         <div className="a-tablewrap"><table className="a-table">
-          <thead><tr><th>Page</th><th>Type</th><th>Goes to</th><th className="n">Clicks</th></tr></thead>
-          <tbody>{hots.map((h) => (
-            <tr key={h.id}><td>{h.page_number}</td><td>{typeName(h)}</td>
-              <td style={{ wordBreak: "break-all" }}>{h.label ? <b>{h.label}</b> : null}{h.label ? <br /> : null}<small className="meta">{h.kind === "page" ? "Page " + h.target_page : h.url}</small></td>
-              <td className="n">{h.kind === "page" ? "—" : nfmt(clicks[h.url || ""])}</td></tr>
-          ))}</tbody>
+          {group ? <>
+            <thead><tr><th>Type</th><th>Address</th><th>On pages</th><th className="n">Clicks</th></tr></thead>
+            <tbody>{groups.map(({ r, pages }, k) => (
+              <tr key={k}><td>{linkType(r)}</td><td className="a-url"><a href={href(r)} target="_blank" rel="noopener">{linkAddress(r)}</a>{r.label ? <small className="meta"> · {r.label}</small> : null}</td>
+                <td>{[...new Set(pages)].join(", ")}</td><td className="n">{r.kind === "page" ? "—" : nfmt(clicks[r.url || ""])}</td></tr>
+            ))}</tbody>
+          </> : <>
+            <thead><tr><th>Page</th><th>Type</th><th>Address</th><th>Found as</th><th className="n">Clicks</th><th /></tr></thead>
+            <tbody>{shown.map((r, k) => (
+              <tr key={k}><td>{r.page_number}</td><td>{linkType(r)}{r.kind === "video" && r.source === "you" ? ` (${r.video_mode === "overlay" ? "pop-up" : r.video_mode === "inline" ? "on page" : "auto-plays"})` : ""}</td>
+                <td className="a-url"><a href={href(r)} target="_blank" rel="noopener">{linkAddress(r)}</a>{r.label ? <small className="meta"> · {r.label}</small> : null}</td>
+                <td><span className={"a-pill " + (r.source === "you" ? "plum" : r.source === "text" ? "amber" : "blue")}>{SRC[r.source]}</span></td>
+                <td className="n">{r.kind === "page" ? "—" : nfmt(clicks[r.url || ""])}</td>
+                <td className="n" style={{ whiteSpace: "nowrap" }}>{r.source === "you"
+                  ? <><button className="btn ghost small" type="button" onClick={() => openLinks(i)}>Edit</button> <button className="btn ghost small" type="button" onClick={() => delMine(r)}>Remove</button></>
+                  : <button className="btn ghost small" type="button" title="Readers won’t see this link" onClick={() => turnOff(r)}>Turn off</button>}</td></tr>
+            ))}</tbody>
+          </>}
         </table></div>
-      ) : <p className="a-empty">You haven’t added any links or videos yet.</p>}
+        {!shown.length && <p className="a-empty">No links match.</p>}
+      </>}
+      {listed && !rows.length && hots && <p className="a-empty">No links were found in this PDF. Use “+ Add a link or video” to add your own.</p>}
+
+      {removed.length > 0 && <>
+        <button type="button" className="a-linkbtn" aria-expanded={showOff} onClick={() => setShowOff(!showOff)}>{showOff ? "▾" : "▸"} Turned-off links ({removed.length})</button>
+        {showOff && <ul className="a-offlist">{removed.map((r, k) => (
+          <li key={k}><span>Page {r.page} · {r.url ? r.url.replace(/^mailto:/, "") : "Go to page " + r.target_page}</span><button className="btn ghost small" type="button" onClick={() => turnOn(k)}>Turn back on</button></li>
+        ))}</ul>}
+      </>}
     </section>
   );
 }
@@ -188,7 +271,7 @@ function StatsTab({ issue: i }: { issue: Issue }) {
   const { data } = useAdmin();
   const s = data.stats[i.id] || {}, r = data.rcounts[i.id] || {};
   const [pages, setPages] = useState<PageRow[] | null>(null);
-  const [links, setLinks] = useState<LinkRow[]>([]);
+  const [links, setLinks] = useState<ClickRow[]>([]);
   const [labels, setLabels] = useState<Record<string, string>>({});
   useEffect(() => {
     const db = sb();
@@ -197,7 +280,7 @@ function StatsTab({ issue: i }: { issue: Issue }) {
       db.from("issue_top_links").select("*").eq("issue_id", i.id).order("clicks", { ascending: false }).limit(50),
       db.from("hotspots").select("url,label").eq("issue_id", i.id),
     ]).then(([p, l, h]) => {
-      setPages((p.data || []) as PageRow[]); setLinks((l.data || []) as LinkRow[]);
+      setPages((p.data || []) as PageRow[]); setLinks((l.data || []) as ClickRow[]);
       setLabels(Object.fromEntries(((h.data || []) as { url: string; label: string }[]).filter((x) => x.label).map((x) => [x.url, x.label])));
     });
   }, [i.id]);

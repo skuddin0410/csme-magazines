@@ -3,6 +3,7 @@
 // book area is driven directly (outside React) after the page shell renders.
 import { useEffect, useRef } from "react";
 import { SUPABASE_KEY, SUPABASE_URL, siteUrl } from "@/lib/config";
+import { isRemoved, linksByPage, removedOf } from "@/lib/links";
 import { loadPdfjs, pdfLinks, thumbStrip, type PdfDoc, type ThumbStrip } from "@/lib/pdf";
 import { sb } from "@/lib/supabase";
 import type { Hot } from "@/lib/types";
@@ -123,7 +124,7 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
     // Fast mode: ready-made page pictures (only the pages being read are downloaded)
     function loadImages(url: string, pages: string[]) {
       pdfUrl = url; pageUrls = pages; pageCount = pages.length;
-      if (issue.pdf_links) Object.entries(issue.pdf_links as Record<string, Hot[]>).forEach(([n, l]) => { pdfLinksByPage[+n] = l; });
+      Object.entries(linksByPage(issue.pdf_links)).forEach(([n, l]) => { pdfLinksByPage[+n] = l; });
       for (let n = 1; n <= pageCount; n++) if (!pdfLinksByPage[n]) pdfLinksByPage[n] = [];
       $("rfoot").style.display = "flex";
       $<HTMLInputElement>("slider").max = String(pageCount);
@@ -236,7 +237,7 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
         canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
         await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
         const src = await new Promise<string>((r) => canvas.toBlob((b) => r(URL.createObjectURL(b!)), "image/jpeg", 0.88));
-        if (!pdfLinksByPage[n]) pdfLinksByPage[n] = await pdfLinks(pdf, page);
+        if (!pdfLinksByPage[n]) { const removed = removedOf(issue.pdf_links); pdfLinksByPage[n] = (await pdfLinks(pdf, page)).filter((h) => !isRemoved(removed, n, h)); }
         if (forZoom) return src;
         const el = root.querySelector(`.page[data-n="${n}"]`);
         if (el) {

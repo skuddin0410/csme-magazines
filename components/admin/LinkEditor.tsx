@@ -2,6 +2,7 @@
 // "Links & videos" editor: drag a box on a page, then choose what it does.
 import { useEffect, useRef, useState } from "react";
 import { openStoredPdf } from "@/lib/adminPdf";
+import { isRemoved, removedOf } from "@/lib/links";
 import { pdfLinks, thumbStrip, type PdfDoc, type ThumbStrip } from "@/lib/pdf";
 import { sb } from "@/lib/supabase";
 import type { Hot, Issue } from "@/lib/types";
@@ -25,6 +26,7 @@ export default function LinkEditor({ issue, toast, onClose }: { issue: Issue; to
   const pdfLinksRef = useRef<Record<number, Hot[]>>({});
   const hotsRef = useRef<Hot[]>([]);
   const renderToken = useRef(0);
+  const removed = removedOf(issue.pdf_links); // links the admin turned off stay hidden here too
 
   const [numPages, setNumPages] = useState(0);
   const [page, setPage] = useState(1);
@@ -56,7 +58,7 @@ export default function LinkEditor({ issue, toast, onClose }: { issue: Issue; to
         showPage(1);
         // count the links in every page in the background so the page pictures can show "3 links"
         for (let n = 1; n <= doc.numPages && alive; n++) {
-          if (!pdfLinksRef.current[n]) { try { pdfLinksRef.current[n] = await pdfLinks(doc, await doc.getPage(n)); } catch { pdfLinksRef.current[n] = []; } }
+          if (!pdfLinksRef.current[n]) { try { pdfLinksRef.current[n] = (await pdfLinks(doc, await doc.getPage(n))).filter((h) => !isRemoved(removed, n, h)); } catch { pdfLinksRef.current[n] = []; } }
           if (alive) updateBadge(n);
         }
       } catch (e) { toast("Could not open the PDF: " + (e as Error).message); }
@@ -78,7 +80,7 @@ export default function LinkEditor({ issue, toast, onClose }: { issue: Issue; to
     await pg.render({ canvasContext: off.getContext("2d"), viewport: vp }).promise;
     if (token !== renderToken.current) return;
     const cv = canvasRef.current!; cv.width = off.width; cv.height = off.height; cv.getContext("2d")!.drawImage(off, 0, 0);
-    if (!pdfLinksRef.current[p]) pdfLinksRef.current[p] = await pdfLinks(doc, pg);
+    if (!pdfLinksRef.current[p]) pdfLinksRef.current[p] = (await pdfLinks(doc, pg)).filter((h) => !isRemoved(removed, p, h));
     if (token !== renderToken.current) return;
     setPagePdfLinks(pdfLinksRef.current[p]); updateBadge(p);
   }
@@ -187,7 +189,7 @@ export default function LinkEditor({ issue, toast, onClose }: { issue: Issue; to
               <div className="status">{form.status}</div>
             </div>
           )}
-          <div className="hint">Videos can be YouTube, Vimeo or a direct .mp4 link. Grey dashed boxes are links already inside your PDF — they work automatically. The page pictures on the right show how many clickable areas each page has.</div>
+          <div className="hint">Videos can be YouTube, Vimeo or a direct .mp4 link. Grey dashed boxes are links found in your PDF (real links and printed web/email addresses) — they work automatically. The page pictures on the right show how many clickable areas each page has.</div>
           <h4 style={{ margin: "18px 0 4px" }}>On this page</h4>
           <div className="hlist">
             {loading ? "Loading…" : (mine.length || pagePdfLinks.length) ? <>
@@ -195,7 +197,7 @@ export default function LinkEditor({ issue, toast, onClose }: { issue: Issue; to
                 <div key={h.id}><span>{hotLabel(h)}: {h.label || h.url || ""}</span>
                   <span className="row" style={{ gap: 4 }}><button className="btn ghost small" onClick={() => openForm(h)}>Edit</button><button className="btn danger small" onClick={() => remove(h.id!)}>Remove</button></span></div>
               ))}
-              {pagePdfLinks.map((h, k) => <div key={"pl" + k}><span className="meta">From PDF: {h.kind === "page" ? "goes to page " + h.target_page : h.url}</span></div>)}
+              {pagePdfLinks.map((h, k) => <div key={"pl" + k}><span className="meta">{h.src === "text" ? "Printed address" : "From PDF"}: {h.kind === "page" ? "goes to page " + h.target_page : (h.url || "").replace(/^mailto:/, "")}</span></div>)}
             </> : <p className="meta">Nothing clickable on this page yet.</p>}
           </div>
         </div>

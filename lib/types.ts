@@ -30,7 +30,8 @@ export type Issue = {
   allow_download?: boolean;
   pages_ready?: boolean;
   pdf_path?: string | null;
-  pdf_links?: Record<string, Hot[]> | null;
+  /** Links found in the PDF, by page number ("1", "2"…), plus "_removed": links the admin turned off */
+  pdf_links?: Record<string, unknown> | null;
   [k: string]: unknown;
 };
 
@@ -46,6 +47,8 @@ export type Hot = {
   video_mode?: "overlay" | "inline" | "autoplay" | null;
   label?: string | null;
   fromPdf?: boolean;
+  /** where an automatic link came from: a real link in the PDF, or an address printed as text */
+  src?: "pdf" | "text";
 };
 
 export type Popular = { issue_id: string; avg_seconds?: number | null };

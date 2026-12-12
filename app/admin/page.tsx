@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
 import { issueHref, nfmt, shortName, useAdmin } from "@/components/admin/AdminContext";
+import { countLinks, linksUpToDate } from "@/lib/links";
 
 export default function Dashboard() {
-  const { data, inMag, mag, speed, speedUp, pubOf } = useAdmin();
+  const { data, inMag, mag, speed, speedUp, findLinks, pubOf } = useAdmin();
   const { issues, stats, rcounts, pubs, loaded } = data;
   const mine = issues.filter(inMag);
   const sum = (k: "opens" | "page_views" | "link_clicks" | "video_plays") => mine.reduce((a, i) => a + Number(stats[i.id]?.[k] || 0), 0);
@@ -12,6 +13,8 @@ export default function Dashboard() {
   const drafts = mine.filter((i) => !i.published);
   const slow = mine.filter((i) => !i.pages_ready && i.pdf_path);
   const featured = mine.some((i) => i.featured && i.published);
+  const unscanned = mine.filter((i) => i.pdf_path && !linksUpToDate(i.pdf_links));
+  const linkTotal = mine.reduce((a, i) => a + countLinks(i.pdf_links), 0);
   const top = [...mine].sort((a, b) => Number(stats[b.id]?.opens || 0) - Number(stats[a.id]?.opens || 0)).filter((i) => stats[i.id]?.opens).slice(0, 5);
   const magName = mag === "all" ? `all ${pubs.length} magazines` : shortName(pubs.find((p) => p.slug === mag));
   const hour = new Date().getHours();
@@ -28,18 +31,24 @@ export default function Dashboard() {
         <div className="a-kpi"><span>Issues</span><b>{nfmt(mine.length)}</b><small>{nfmt(live)} live · {nfmt(drafts.length)} draft</small></div>
         <div className="a-kpi"><span>Issue opens</span><b>{nfmt(sum("opens"))}</b><small>{nfmt(sum("page_views"))} page views</small></div>
         <div className="a-kpi"><span>Emails collected</span><b>{nfmt(emails)}</b><small>{nfmt(mine.filter((i) => i.requires_email).length)} issues ask for email</small></div>
-        <div className="a-kpi"><span>Ad &amp; video clicks</span><b>{nfmt(sum("link_clicks") + sum("video_plays"))}</b><small>Link clicks + video plays</small></div>
+        <div className="a-kpi"><span>Link &amp; video clicks</span><b>{nfmt(sum("link_clicks") + sum("video_plays"))}</b><small>{nfmt(linkTotal)} clickable links in issues</small></div>
       </div>
 
       <div className="a-row">
         <section className="a-card" style={{ flex: "3 1 460px" }}>
           <h2>Needs attention</h2>
           <p className="meta" style={{ margin: "0 0 10px" }}>Fix these and readers get a faster, cleaner experience.</p>
-          {!slow.length && !drafts.length && featured && <p className="a-empty">All good — nothing needs attention.</p>}
+          {!slow.length && !drafts.length && featured && !unscanned.length && <p className="a-empty">All good — nothing needs attention.</p>}
           {slow.length > 0 && (
             <div className="a-todo"><i className="t-amber">⚡</i>
               <div><b>{nfmt(slow.length)} issue{slow.length === 1 ? " is" : "s are"} slow to open</b><span>Make fast page pictures once — readers stop waiting for the full PDF.</span></div>
               <button className="btn small" type="button" disabled={speed.running} onClick={() => speedUp(slow)}>{speed.running ? "Running…" : "Speed up all"}</button>
+            </div>
+          )}
+          {unscanned.length > 0 && (
+            <div className="a-todo"><i className="t-blue">🔗</i>
+              <div><b>Find the links in {nfmt(unscanned.length)} issue{unscanned.length === 1 ? "" : "s"}</b><span>Lists every website, email and contents link — including addresses printed as text — so readers can click them. Takes seconds per issue.</span></div>
+              <button className="btn ghost small" type="button" disabled={speed.running} onClick={() => findLinks(unscanned)}>Find links</button>
             </div>
           )}
           {drafts.length > 0 && (

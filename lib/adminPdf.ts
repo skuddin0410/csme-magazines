@@ -1,5 +1,6 @@
 "use client";
-import { loadPdfjs, pdfLinks, type PdfDoc } from "./pdf";
+import { removedOf, withRemoved } from "./links";
+import { loadPdfjs, pdfLinks, type PdfDoc, type PdfPage } from "./pdf";
 import { sb } from "./supabase";
 import { slugify } from "./util";
 import type { Hot } from "./types";
@@ -39,6 +40,7 @@ export class Paused extends Error { constructor() { super("paused"); } }
 
 export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void, shouldStop?: () => boolean) {
   const db = sb();
+  const removed = await currentRemoved(issueId);
   await db.from("issues").update({ pages_ready: false }).eq("id", issueId);
   const links: Record<number, Hot[]> = {}, uploads: Promise<void>[] = [];
   const put = (path: string, blob: Blob) => db.storage.from("issue-pages").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" })
@@ -54,8 +56,7 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
     const tc = document.createElement("canvas"); tc.width = THUMB_W; tc.height = Math.round(THUMB_W * cv.height / cv.width);
     tc.getContext("2d")!.drawImage(cv, 0, 0, tc.width, tc.height);
     const [big, small] = await Promise.all([toBlob(cv, 0.82), toBlob(tc, 0.75)]);
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    const l = (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x as Hot);
+    const l = await pageLinks(doc, page);
     if (l.length) links[n] = l;
     page.cleanup();
     uploads.push(put(`${issueId}/${n}.jpg`, big), put(`${issueId}/t${n}.jpg`, small));
@@ -63,9 +64,35 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
     progress && progress(n, doc.numPages);
   }
   await Promise.all(uploads);
-  const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: links }).eq("id", issueId);
+  const saved = withRemoved(links, removed);
+  const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: saved }).eq("id", issueId);
   if (error) throw new Error(error.message);
-  return links;
+  return saved;
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
+const pageLinks = async (doc: PdfDoc, page: PdfPage) => (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x as Hot);
+
+async function currentRemoved(issueId: string) {
+  const { data } = await sb().from("issues").select("pdf_links").eq("id", issueId).maybeSingle();
+  return removedOf(data?.pdf_links);
+}
+
+/** Find every link in an issue's PDF and save the list (no page pictures — takes seconds, not minutes). */
+export async function scanLinks(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void) {
+  const removed = await currentRemoved(issueId);
+  const links: Record<number, Hot[]> = {};
+  for (let n = 1; n <= doc.numPages; n++) {
+    const page = await doc.getPage(n);
+    const l = await pageLinks(doc, page);
+    if (l.length) links[n] = l;
+    page.cleanup();
+    progress && progress(n, doc.numPages);
+  }
+  const saved = withRemoved(links, removed);
+  const { error } = await sb().from("issues").update({ pdf_links: saved }).eq("id", issueId);
+  if (error) throw new Error(error.message);
+  return saved;
 }
 
 // ---------- upload a new issue (same steps as before: PDF → cover → issue row → fast pages) ----------
@@ -91,8 +118,9 @@ export async function uploadNewIssue(file: File, f: NewIssue, status: (t: string
     page_width: v1.width, page_height: v1.height, requires_email: f.email, published: false,
     unlisted: f.unlisted, allow_download: f.download, featured: f.featured, cover_story_title: f.csTitle.trim() || null });
   if (error) throw new Error(error.message);
+  let links: Record<string, unknown> = {};
   try {
-    await makePages(id, doc, (n, N) => status(`Making fast-loading pages: ${n} of ${N}`, 25 + (n / N) * 72));
+    links = await makePages(id, doc, (n, N) => status(`Making fast-loading pages and finding links: ${n} of ${N}`, 25 + (n / N) * 72));
   } catch (e) {
     // the issue is saved; it still works from the PDF and can be sped up later
     if (f.publish) await db.from("issues").update({ published: true }).eq("id", id);
@@ -100,7 +128,7 @@ export async function uploadNewIssue(file: File, f: NewIssue, status: (t: string
   }
   if (f.publish) { const r = await db.from("issues").update({ published: true }).eq("id", id); if (r.error) throw new Error(r.error.message); }
   status("Done!", 100);
-  return { id, slug };
+  return { id, slug, links };
 }
 
 // ---------- replace an issue's PDF (links, videos, stats and the issue link stay) ----------

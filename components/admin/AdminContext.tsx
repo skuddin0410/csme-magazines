@@ -3,7 +3,7 @@
 // "speed up" job. It lives above every screen, so moving between screens never
 // stops an upload or a speed-up, and a change on one screen shows on all of them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { makePages, openStoredPdf, Paused } from "@/lib/adminPdf";
+import { makePages, openStoredPdf, Paused, scanLinks } from "@/lib/adminPdf";
 import { sb } from "@/lib/supabase";
 import type { Issue, Publication } from "@/lib/types";
 
@@ -11,7 +11,7 @@ export type Stat = { issue_id: string; opens?: number; unique_visits?: number; p
 export type RCount = { issue_id: string; unique_emails?: number };
 export type Data = { pubs: Publication[]; issues: Issue[]; stats: Record<string, Stat>; rcounts: Record<string, RCount>; loaded: boolean };
 export type Toast = (t: string) => void;
-type Speed = { running: boolean; pct: number; text: string };
+type Speed = { running: boolean; pct: number; text: string; mode?: "speed" | "links" };
 
 type Ctx = {
   who: string;
@@ -23,7 +23,7 @@ type Ctx = {
   inMag: (i: Issue) => boolean;
   patchIssue: (id: string, patch: Partial<Issue>) => Promise<boolean>;
   deleteIssue: (i: Issue) => Promise<boolean>;
-  speed: Speed; speedUp: (list: Issue[]) => void; pauseSpeed: () => void;
+  speed: Speed; speedUp: (list: Issue[]) => void; findLinks: (list: Issue[]) => void; pauseSpeed: () => void;
   openShare: (i: Issue) => void; openLinks: (i: Issue) => void;
   sharing: Issue | null; linking: Issue | null; closeShare: () => void; closeLinks: () => void;
   signOut: () => void;
@@ -94,32 +94,41 @@ export function AdminProvider({ who, children }: { who: string; children: React.
     return true;
   }, [toast]);
 
-  // ---------- speed up (make fast page pictures for older issues) ----------
+  // ---------- background jobs: speed up (page pictures + links) or find links only ----------
   const [speed, setSpeed] = useState<Speed>({ running: false, pct: 0, text: "" });
   const stopRef = useRef(false), runningRef = useRef(false);
-  const speedUp = useCallback(async (list: Issue[]) => {
+  const runJob = useCallback(async (list: Issue[], mode: "speed" | "links") => {
     if (runningRef.current || !list.length) return;
-    runningRef.current = true; stopRef.current = false; setSpeed({ running: true, pct: 0, text: "Starting…" });
+    runningRef.current = true; stopRef.current = false; setSpeed({ running: true, pct: 0, text: "Starting…", mode });
     const total = list.length; let done = 0; const failed: string[] = [];
     for (const i of list) {
       if (stopRef.current) break;
       try {
         setSpeed((s) => ({ ...s, text: `Issue ${done + 1} of ${total}: ${i.title} — downloading the PDF…` }));
         const doc = await openStoredPdf(i.pdf_path!);
-        const links = await makePages(i.id, doc, (n, N) => setSpeed({ running: true, text: `Issue ${done + 1} of ${total}: ${i.title} — page ${n} of ${N}`, pct: (done + n / N) / total * 100 }), () => stopRef.current);
+        const step = (n: number, N: number) => setSpeed({ running: true, mode, text: `Issue ${done + 1} of ${total}: ${i.title} — page ${n} of ${N}`, pct: (done + n / N) / total * 100 });
+        if (mode === "speed") {
+          const links = await makePages(i.id, doc, step, () => stopRef.current);
+          patchLocal(i.id, { pages_ready: true, pdf_links: links });
+        } else {
+          const links = await scanLinks(i.id, doc, step);
+          patchLocal(i.id, { pdf_links: links });
+        }
         doc.destroy(); done++;
-        patchLocal(i.id, { pages_ready: true, pdf_links: links });
       } catch (e) {
         if (e instanceof Paused) break;
         failed.push(i.title); done++;
       }
     }
-    runningRef.current = false; setSpeed({ running: false, pct: 0, text: "" });
+    runningRef.current = false; setSpeed({ running: false, pct: 0, text: "", mode });
     const fresh = await loadAll();
-    const left = fresh.issues.filter((x) => !x.pages_ready && x.pdf_path).length;
-    toast(stopRef.current ? `Paused. ${left} issue(s) still to speed up.` : failed.length ? `Done, but ${failed.length} issue(s) had a problem: ${failed.join(", ")}` : "All done — these issues now open fast.");
+    const left = mode === "speed" ? fresh.issues.filter((x) => !x.pages_ready && x.pdf_path).length : fresh.issues.filter((x) => !x.pdf_links && x.pdf_path).length;
+    const what = mode === "speed" ? "speed up" : "scan for links";
+    toast(stopRef.current ? `Paused. ${left} issue(s) still to ${what}.` : failed.length ? `Done, but ${failed.length} issue(s) had a problem: ${failed.join(", ")}` : mode === "speed" ? "All done — these issues now open fast." : "Done — links found and listed.");
     stopRef.current = false;
   }, [loadAll, toast]);
+  const speedUp = useCallback((list: Issue[]) => runJob(list, "speed"), [runJob]);
+  const findLinks = useCallback((list: Issue[]) => runJob(list, "links"), [runJob]);
   const pauseSpeed = useCallback(() => { stopRef.current = true; setSpeed((s) => ({ ...s, text: "Pausing after this page…" })); }, []);
   // warn before closing the tab while a speed-up is running
   useEffect(() => {
@@ -133,7 +142,7 @@ export function AdminProvider({ who, children }: { who: string; children: React.
 
   const value: Ctx = {
     who, data, loadAll, toast, mag, setMag, pubOf, inMag, patchIssue, deleteIssue,
-    speed, speedUp, pauseSpeed,
+    speed, speedUp, findLinks, pauseSpeed,
     sharing, linking,
     openShare: (i) => { setSharing(i); if (!i.published) toast("Note: this issue is still a draft — publish it so readers can open it."); },
     openLinks: (i) => setLinking(i),

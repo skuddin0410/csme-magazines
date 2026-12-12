@@ -120,7 +120,7 @@ function SpeedBar() {
   if (!speed.running) return null;
   return (
     <div className="a-speed" role="status">
-      <b>⚡ Speeding up issues…</b> <span className="meta">Keep this tab open — you can keep working.</span>
+      <b>{speed.mode === "links" ? "🔗 Finding links…" : "⚡ Speeding up issues…"}</b> <span className="meta">Keep this tab open — you can keep working.</span>
       <div className="a-bar"><div style={{ width: speed.pct.toFixed(1) + "%" }} /></div>
       <div className="meta">{speed.text}</div>
       <button className="btn ghost small" type="button" onClick={pauseSpeed}>Pause</button>
