@@ -6,6 +6,7 @@ import { nfmt, shortName, useAdmin } from "@/components/admin/AdminContext";
 import { Pills } from "@/components/admin/IssueBits";
 import { DropZone, ShareBox } from "@/components/admin/IssueForms";
 import { isPdf, replaceIssuePdf } from "@/lib/adminPdf";
+import { siteUrl } from "@/lib/config";
 import { sb } from "@/lib/supabase";
 import type { Hot, Issue } from "@/lib/types";
 import { allLinks, countLinks, linkAddress, linksUpToDate, linkType, removedOf } from "@/lib/links";
@@ -88,6 +89,7 @@ function DetailsTab({ issue: i }: { issue: Issue }) {
   return (
     <form className="a-card" onSubmit={save}>
       <h2>Issue details</h2><p className="meta" style={{ margin: 0 }}>Shown in the library and when the link is shared.</p>
+      <div className="a-linkbox"><span>Permanent link — never changes (draft, published, or after replacing the PDF)</span><b>{`${siteUrl()}/read?issue=${i.slug}`}</b></div>
       <div className="a-grid2">
         <div><label htmlFor="fTitle">Title</label><input id="fTitle" type="text" required value={f.title} onChange={(e) => set("title", e.target.value)} /></div>
         <div><label htmlFor="fPub">Magazine</label><select id="fPub" value={f.pub} onChange={(e) => set("pub", e.target.value)}>{data.pubs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></div>
@@ -147,9 +149,9 @@ function SpeedCard({ issue: i }: { issue: Issue }) {
 
 // ---------- every link in the issue, in one place ----------
 type ClickRow = { kind: string; url: string; clicks: number };
-type Row = Hot & { page_number: number; source: "pdf" | "text" | "you" };
-const SRC = { pdf: "Link in the PDF", text: "Printed address", you: "Added by you" };
-const FILTERS = [["all", "All"], ["Website", "Websites"], ["Email", "Emails"], ["Goes to a page", "Contents / page links"], ["Video", "Videos"], ["you", "Added by you"]] as const;
+type Row = Hot & { page_number: number; source: "pdf" | "text" | "kept" | "you" };
+const SRC = { pdf: "Link in the PDF", text: "Printed address", kept: "Kept from old PDF", you: "Added by you" };
+const FILTERS = [["all", "All"], ["Website", "Websites"], ["Email", "Emails"], ["Goes to a page", "Contents / page links"], ["Video", "Videos"], ["kept", "Kept from old PDF"], ["you", "Added by you"]] as const;
 
 function LinksTab({ issue: i }: { issue: Issue }) {
   const { openLinks, linking, speed, findLinks, patchIssue, toast } = useAdmin();
@@ -172,13 +174,13 @@ function LinksTab({ issue: i }: { issue: Issue }) {
   const listed = !!i.pdf_links;
   const removed = removedOf(i.pdf_links);
   const rows: Row[] = [
-    ...allLinks(i.pdf_links).map((h) => ({ ...h, source: (h.src === "text" ? "text" : "pdf") as Row["source"] })),
+    ...allLinks(i.pdf_links).map((h) => ({ ...h, source: (h.kept ? "kept" : h.src === "text" ? "text" : "pdf") as Row["source"] })),
     ...(hots || []).map((h) => ({ ...h, page_number: h.page_number || 0, source: "you" as const })),
   ].sort((a, b) => a.page_number - b.page_number);
   const ql = q.trim().toLowerCase();
-  const shown = rows.filter((r) => (filter === "all" || (filter === "you" ? r.source === "you" : linkType(r) === filter))
+  const shown = rows.filter((r) => (filter === "all" || (filter === "you" || filter === "kept" ? r.source === filter : linkType(r) === filter))
     && (!ql || `${r.url || ""} ${r.label || ""} page ${r.page_number}`.toLowerCase().includes(ql)));
-  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => (k === "you" ? r.source === "you" : linkType(r) === k)).length]));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => (k === "you" || k === "kept" ? r.source === k : linkType(r) === k)).length]));
   const groups = Object.values(shown.reduce((acc, r) => {
     const key = r.kind === "page" ? "page:" + r.target_page : r.url || "";
     (acc[key] ||= { r, pages: [] as number[] }).pages.push(r.page_number);
@@ -188,6 +190,12 @@ function LinksTab({ issue: i }: { issue: Issue }) {
   async function turnOff(r: Row) {
     const next = { ...(i.pdf_links || {}), _removed: [...removed, { page: r.page_number, url: r.kind === "page" ? null : r.url, target_page: r.kind === "page" ? r.target_page : null }] };
     if (await patchIssue(i.id, { pdf_links: next })) toast("Link turned off — readers won’t see it");
+  }
+  async function turnOffKept() {
+    const kept = rows.filter((r) => r.source === "kept");
+    if (!kept.length || !confirm(`Turn off ${kept.length} kept link(s)? Readers won’t see them. You can turn each one back on.`)) return;
+    const next = { ...(i.pdf_links || {}), _removed: [...removed, ...kept.map((r) => ({ page: r.page_number, url: r.kind === "page" ? null : r.url, target_page: r.kind === "page" ? r.target_page : null }))] };
+    if (await patchIssue(i.id, { pdf_links: next })) toast("Kept links turned off");
   }
   async function turnOn(k: number) {
     const next = { ...(i.pdf_links || {}), _removed: removed.filter((_, j) => j !== k) };
@@ -221,6 +229,13 @@ function LinksTab({ issue: i }: { issue: Issue }) {
           <button className="btn small" type="button" onClick={() => openLinks(i)}>+ Add a link or video</button>
         </div>
       </div>
+      {rows.some((r) => r.source === "kept") && (
+        <div className="a-warn">
+          <b>{rows.filter((r) => r.source === "kept").length} link(s) were kept from the previous PDF</b>
+          <span>They weren’t found in the new PDF, so they were kept to avoid losing anything. Open the issue as a reader to check they still sit on the right spot, or turn them off.</span>
+          <button className="btn ghost small" type="button" onClick={turnOffKept}>Turn off all kept links</button>
+        </div>
+      )}
       {listed && !linksUpToDate(i.pdf_links) && <p className="a-note">This issue was scanned before printed web and email addresses were detected. Press <b>Scan the PDF again</b> to find those too — links you turned off stay off.</p>}
       {!listed && <p className="a-note">Press <b>Find links now</b> to list every website, email and contents link in the PDF, including addresses printed as text. Takes a few seconds; readers can click them straight away.</p>}
 
@@ -243,7 +258,7 @@ function LinksTab({ issue: i }: { issue: Issue }) {
             <tbody>{shown.map((r, k) => (
               <tr key={k}><td>{r.page_number}</td><td>{linkType(r)}{r.kind === "video" && r.source === "you" ? ` (${r.video_mode === "overlay" ? "pop-up" : r.video_mode === "inline" ? "on page" : "auto-plays"})` : ""}</td>
                 <td className="a-url"><a href={href(r)} target="_blank" rel="noopener">{linkAddress(r)}</a>{r.label ? <small className="meta"> · {r.label}</small> : null}</td>
-                <td><span className={"a-pill " + (r.source === "you" ? "plum" : r.source === "text" ? "amber" : "blue")}>{SRC[r.source]}</span></td>
+                <td><span className={"a-pill " + (r.source === "you" ? "plum" : r.source === "text" || r.source === "kept" ? "amber" : "blue")}>{SRC[r.source]}</span></td>
                 <td className="n">{r.kind === "page" ? "—" : nfmt(clicks[r.url || ""])}</td>
                 <td className="n" style={{ whiteSpace: "nowrap" }}>{r.source === "you"
                   ? <><button className="btn ghost small" type="button" onClick={() => openLinks(i)}>Edit</button> <button className="btn ghost small" type="button" onClick={() => delMine(r)}>Remove</button></>
@@ -326,7 +341,13 @@ function PdfTab({ issue: i }: { issue: Issue }) {
     try {
       const r = await replaceIssuePdf(i, file, setStatus);
       await loadAll();
-      setStatus(`Done! The new PDF has ${r.pages} pages.` + (r.lostLinks ? ` Note: ${r.lostLinks} link(s) were on pages that no longer exist — check them under “Links & videos”.` : " Your links and videos are kept — check they still sit in the right place under “Links & videos”."));
+      setStatus([
+        `Done! The new PDF has ${r.pages} pages. The issue link, embeds and stats are unchanged.`,
+        `Links: ${r.linksBefore} before → ${r.linksNow} now.`,
+        r.kept ? `${r.kept} link(s) from the previous PDF weren’t in the new one, so they were kept — check them in the Links tab (marked “Kept from old PDF”).` : "",
+        r.yours ? `Your ${r.yours} added link(s) and video(s) are kept.` : "",
+        r.lostLinks ? `${r.lostLinks} of your links are on pages that no longer exist.` : "",
+      ].filter(Boolean).join(" "));
       setFile(null); toast("PDF replaced");
     } catch (e) { setStatus("Problem: " + (e as Error).message); }
     setBusy(false);

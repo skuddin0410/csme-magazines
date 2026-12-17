@@ -49,6 +49,8 @@ export type Hot = {
   fromPdf?: boolean;
   /** where an automatic link came from: a real link in the PDF, or an address printed as text */
   src?: "pdf" | "text";
+  /** kept from an earlier version of the PDF because the new one does not have it */
+  kept?: boolean;
 };
 
 export type Popular = { issue_id: string; avg_seconds?: number | null };

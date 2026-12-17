@@ -28,7 +28,7 @@ export const isVideoUrl = (url: string) => !!videoEmbed(url) && !/spotify|podbea
 
 export const slugify = (s: string) =>
   s.toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ")
-    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 70);
+    .replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120);
 
 export const nf = (n: unknown) => Number(n || 0).toLocaleString("en-CA");
 export const mins = (s: number) => { s = Math.round(s || 0); return s < 60 ? s + "s" : Math.floor(s / 60) + "m " + String(s % 60).padStart(2, "0") + "s"; };

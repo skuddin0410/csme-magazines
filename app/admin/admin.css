@@ -187,3 +187,7 @@
 .mag.adm2 .a-found { display: flex; flex-direction: column; gap: 4px; margin-top: 16px; padding: 14px 16px; border: 1px solid #cfe0f5; background: #eef3fb; border-radius: 10px; font-size: 14px; }
 .mag.adm2 .a-found .meta { word-break: break-all; }
 .overlay .panel.wide { max-width: 980px; }
+.mag.adm2 .a-linkbox { margin-top: 16px; padding: 12px 14px; border: 1px solid #cfe0f5; background: #eef3fb; border-radius: 10px; display: flex; flex-direction: column; gap: 2px; font-size: 14px; }
+.mag.adm2 .a-linkbox span { font-size: 12px; color: var(--muted); } .mag.adm2 .a-linkbox b { word-break: break-all; } .mag.adm2 .a-linkbox small { color: var(--muted); }
+.mag.adm2 .a-warn { margin: 16px 0; padding: 14px 16px; border: 1px solid #f3d19c; background: #fff8ec; border-radius: 10px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; font-size: 14px; }
+.mag.adm2 .a-warn span { color: #6b4a12; }

@@ -1,5 +1,5 @@
 "use client";
-import { removedOf, withRemoved } from "./links";
+import { allLinks, linksByPage, removedOf, withRemoved } from "./links";
 import { loadPdfjs, pdfLinks, type PdfDoc, type PdfPage } from "./pdf";
 import { sb } from "./supabase";
 import { slugify } from "./util";
@@ -40,7 +40,7 @@ export class Paused extends Error { constructor() { super("paused"); } }
 
 export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void, shouldStop?: () => boolean) {
   const db = sb();
-  const removed = await currentRemoved(issueId);
+  const prev = await previousLinks(issueId);
   await db.from("issues").update({ pages_ready: false }).eq("id", issueId);
   const links: Record<number, Hot[]> = {}, uploads: Promise<void>[] = [];
   const put = (path: string, blob: Blob) => db.storage.from("issue-pages").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" })
@@ -64,7 +64,7 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
     progress && progress(n, doc.numPages);
   }
   await Promise.all(uploads);
-  const saved = withRemoved(links, removed);
+  const saved = keepPrevious(prev, links, doc.numPages);
   const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: saved }).eq("id", issueId);
   if (error) throw new Error(error.message);
   return saved;
@@ -73,14 +73,36 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const pageLinks = async (doc: PdfDoc, page: PdfPage) => (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x as Hot);
 
-async function currentRemoved(issueId: string) {
+async function previousLinks(issueId: string) {
   const { data } = await sb().from("issues").select("pdf_links").eq("id", issueId).maybeSingle();
-  return removedOf(data?.pdf_links);
+  return (data?.pdf_links || null) as Record<string, unknown> | null;
+}
+
+/**
+ * Nothing is lost when a PDF is scanned again or replaced: links the previous scan had that the new
+ * one doesn't find (for example an edited PDF exported without some links) are kept and marked
+ * `kept`, so they can be checked. Links turned off stay off.
+ */
+function keepPrevious(prev: Record<string, unknown> | null, fresh: Record<number, Hot[]>, numPages: number) {
+  const removed = removedOf(prev);
+  const old = linksByPage(prev); // without turned-off ones
+  const urls = new Set(Object.values(fresh).flat().filter((h) => h.url).map((h) => h.url));
+  const out: Record<number, Hot[]> = Object.fromEntries(Object.entries(fresh).map(([n, l]) => [n, [...l]]));
+  for (const [k, list] of Object.entries(old)) {
+    const n = +k; if (n > numPages) continue;
+    for (const h of list) {
+      const found = h.kind === "page"
+        ? (fresh[n] || []).some((x) => x.kind === "page" && x.target_page === h.target_page) || (h.target_page || 0) > numPages
+        : urls.has(h.url);
+      if (!found) (out[n] ||= []).push({ ...h, kept: true });
+    }
+  }
+  return withRemoved(out, removed);
 }
 
 /** Find every link in an issue's PDF and save the list (no page pictures — takes seconds, not minutes). */
 export async function scanLinks(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void) {
-  const removed = await currentRemoved(issueId);
+  const prev = await previousLinks(issueId);
   const links: Record<number, Hot[]> = {};
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
@@ -89,21 +111,52 @@ export async function scanLinks(issueId: string, doc: PdfDoc, progress?: (n: num
     page.cleanup();
     progress && progress(n, doc.numPages);
   }
-  const saved = withRemoved(links, removed);
+  const saved = keepPrevious(prev, links, doc.numPages);
   const { error } = await sb().from("issues").update({ pdf_links: saved }).eq("id", issueId);
   if (error) throw new Error(error.message);
   return saved;
 }
 
+// ---------- the issue's permanent link ----------
+// Made once from the magazine and title, e.g. "she-and-success-december-2026", and never changed.
+export type PubForSlug = { slug: string; name?: string | null; short_name?: string | null };
+const reEsc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export function baseSlug(pub: PubForSlug, title: string) {
+  let t = ` ${title} `;
+  // drop the magazine's own name (it is already in the link) and filler words
+  const names = [pub.name, pub.name?.replace(/^the\s+/i, ""), pub.name?.replace(/\s+magazine$/i, ""), pub.short_name, "CanadianSME"]
+    .filter((x): x is string => !!x && x.trim().length > 2).sort((x, y) => y.length - x.length);
+  for (const n of names) t = t.replace(new RegExp(`(^|\\s)${reEsc(n)}(?=\\s|$|[-–:,])`, "gi"), " ");
+  t = t.replace(/\b(business\s+magazine|magazine|edition|issue)\b/gi, " ").replace(/^[\s\-–:,]+|[\s\-–:,]+$/g, "");
+  // drop leading words already in the magazine's part of the link ("indigenous-sme-indigenous-sme-…")
+  const skip = new Set([...pub.slug.split("-"), "canadiansme", "the", "and", "business", "magazine", "edition", "issue"]);
+  const words = slugify(t).split("-").filter(Boolean);
+  while (words.length && skip.has(words[0])) words.shift();
+  let slug = slugify(`${pub.slug} ${words.join(" ")}`);
+  if (slug.length > 80) slug = slug.slice(0, 80).replace(/-[^-]*$/, ""); // cut at a word, never mid-word
+  return slug || pub.slug || "issue";
+}
+/** The link a new issue will get: the clean name, or with -2, -3… if that one is taken. */
+export async function freeSlug(pub: PubForSlug, title: string) {
+  const base = baseSlug(pub, title);
+  const { data } = await sb().from("issues").select("slug").or(`slug.eq.${base},slug.like.${base}-%`);
+  const taken = new Set((data || []).map((r: { slug: string }) => r.slug));
+  if (!taken.has(base)) return base;
+  for (let n = 2; ; n++) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
 // ---------- upload a new issue (same steps as before: PDF → cover → issue row → fast pages) ----------
-export type NewIssue = { pubId: string; pubSlug: string; title: string; date: string; desc: string; csTitle: string;
+export type NewIssue = { pubId: string; pubSlug: string; pubName?: string | null; pubShort?: string | null; slug?: string; title: string; date: string; desc: string; csTitle: string;
   email: boolean; publish: boolean; unlisted: boolean; download: boolean; featured: boolean };
 
 export async function uploadNewIssue(file: File, f: NewIssue, status: (t: string, pct?: number) => void) {
   status("Reading the PDF…", 2);
   const { doc, v1, coverBlob } = await readPdfFile(file);
   const id = crypto.randomUUID();
-  const slug = slugify(`${f.pubSlug} ${f.title}`) + "-" + id.slice(0, 4);
+  // the link shown to the admin before uploading; checked again in case it was taken meanwhile
+  let slug = f.slug || await freeSlug({ slug: f.pubSlug, name: f.pubName, short_name: f.pubShort }, f.title);
+  const { data: clash } = await sb().from("issues").select("id").eq("slug", slug).limit(1);
+  if (clash && clash.length) slug = await freeSlug({ slug: f.pubSlug, name: f.pubName, short_name: f.pubShort }, f.title);
   const db = sb();
   status(`Uploading the PDF (${(file.size / 1048576).toFixed(1)} MB)…`, 5);
   const up = await db.storage.from("issue-pdfs").upload(`${id}.pdf`, file, { contentType: "application/pdf" });
@@ -144,12 +197,19 @@ export async function replaceIssuePdf(i: { id: string; pdf_path?: string | null;
   if (cu.error) throw new Error(cu.error.message);
   const coverUrl = db.storage.from("covers").getPublicUrl(coverPath).data.publicUrl;
   const oldPdf = i.pdf_path, oldCover = (i.cover_url || "").split("/covers/")[1];
-  const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height, pages_ready: false, pdf_links: null };
+  // the link list is NOT cleared: it is merged with the new PDF's links below (makePages)
+  const before = (await previousLinks(i.id));
+  const beforeCount = allLinks(before).length;
+  const patch = { pdf_path: pdfPath, cover_url: coverUrl, page_count: doc.numPages, page_width: v1.width, page_height: v1.height, pages_ready: false };
   const { error } = await db.from("issues").update(patch).eq("id", i.id);
   if (error) throw new Error(error.message);
   if (oldPdf) await db.storage.from("issue-pdfs").remove([oldPdf]);
   if (oldCover) await db.storage.from("covers").remove([decodeURIComponent(oldCover.split("?")[0])]);
   const { data: hs } = await db.from("hotspots").select("page_number").eq("issue_id", i.id).gt("page_number", doc.numPages);
   const links = await makePages(i.id, doc, (n, N) => status(`Making fast-loading pages: ${n} of ${N} — please keep this page open…`));
-  return { patch: { ...patch, pages_ready: true, pdf_links: links }, pages: doc.numPages as number, lostLinks: hs?.length || 0 };
+  const after = allLinks(links);
+  const { data: mine } = await db.from("hotspots").select("id").eq("issue_id", i.id);
+  const yours = mine?.length || 0;
+  return { patch: { ...patch, pages_ready: true, pdf_links: links }, pages: doc.numPages as number, lostLinks: hs?.length || 0,
+    linksBefore: beforeCount, linksNow: after.length, kept: after.filter((h) => h.kept).length, yours: yours || 0 };
 }

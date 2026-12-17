@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import { issueHref, shortName, useAdmin } from "@/components/admin/AdminContext";
 import { Check, DropZone, ShareBox } from "@/components/admin/IssueForms";
 import { allLinks, linkAddress, linkType } from "@/lib/links";
-import { fileSize, isPdf, uploadNewIssue } from "@/lib/adminPdf";
+import { baseSlug, fileSize, freeSlug, isPdf, uploadNewIssue } from "@/lib/adminPdf";
+import { siteUrl } from "@/lib/config";
 import type { Issue } from "@/lib/types";
 
 const STEPS = ["Magazine & PDF", "Details", "Who can read it", "Publish"];
@@ -51,7 +52,7 @@ export default function UploadPage() {
     const pub = data.pubs.find((p) => p.id === f.pub)!;
     setRun({ busy: true, text: "Starting…", pct: 0 });
     try {
-      const r = await uploadNewIssue(file!, { pubId: pub.id, pubSlug: pub.slug, title: f.title, date: f.date, desc: f.desc, csTitle: f.csTitle,
+      const r = await uploadNewIssue(file!, { pubId: pub.id, pubSlug: pub.slug, pubName: pub.name, pubShort: pub.short_name as string | null, slug: slug || undefined, title: f.title, date: f.date, desc: f.desc, csTitle: f.csTitle,
         email: f.email, publish: f.publish, unlisted: f.unlisted, download: f.download, featured: f.featured },
         (text, pct) => setRun((x) => ({ ...x, text, pct: pct ?? x.pct })));
       const fresh = await loadAll();
@@ -64,6 +65,19 @@ export default function UploadPage() {
   }
 
   const pub = data.pubs.find((p) => p.id === f.pub);
+  // the permanent link this issue will get, shown before uploading
+  const [slug, setSlug] = useState("");
+  useEffect(() => {
+    if (!pub || !f.title.trim()) { setSlug(""); return; }
+    let alive = true;
+    const t = setTimeout(() => freeSlug({ slug: pub.slug, name: pub.name, short_name: pub.short_name as string | null }, f.title).then((x) => { if (alive) setSlug(x); }).catch(() => {}), 300);
+    return () => { alive = false; clearTimeout(t); };
+  }, [pub, f.title]);
+  // an issue that looks like the same one: same magazine and same title, or same magazine and date
+  // compared by the cleaned-up name, so "December 2026" and "She & Success Business Magazine December 2026" match
+  const pubKey = pub ? { slug: pub.slug, name: pub.name, short_name: pub.short_name as string | null } : null;
+  const dupe = pubKey && f.title.trim() ? data.issues.find((i) => i.publication_id === pub!.id && (baseSlug(pubKey, i.title) === baseSlug(pubKey, f.title) || (!!f.date && i.issue_date === f.date))) : undefined;
+  const link = slug ? `${siteUrl()}/read?issue=${slug}` : "";
   return (
     <div>
       <nav className="a-crumbs" aria-label="Breadcrumb"><Link href="/admin/issues">Issues</Link> / Upload new issue</nav>
@@ -99,6 +113,8 @@ export default function UploadPage() {
           </div>
           <label htmlFor="uDesc">Short description (optional)</label><textarea id="uDesc" rows={3} value={f.desc} onChange={(e) => set("desc", e.target.value)} />
           <label htmlFor="uCs">Cover story headline (optional, shown on the home page)</label><input id="uCs" type="text" value={f.csTitle} onChange={(e) => set("csTitle", e.target.value)} />
+          {link && <div className="a-linkbox"><span>Permanent link for this issue</span><b>{link}</b><small>It stays the same as a draft, after publishing, and when you replace the PDF later.</small></div>}
+          {dupe && <Dupe issue={dupe} />}
         </>}
 
         {step === 3 && <>
@@ -119,9 +135,11 @@ export default function UploadPage() {
             <div className="a-summary">
               <div><span>Magazine</span><b>{pub?.name}</b></div>
               <div><span>Title</span><b>{f.title}</b></div>
+              <div style={{ gridColumn: "1 / -1" }}><span>Permanent link</span><b>{link || "…"}</b></div>
               <div><span>PDF</span><b>{file ? `${file.name} (${fileSize(file)})` : "—"}</b></div>
               <div><span>Readers</span><b>{f.email ? "Ask for email first" : "Open to everyone"}{f.unlisted ? " · hidden from library" : ""}{f.download ? " · download on" : ""}{f.featured ? " · featured" : ""}</b></div>
             </div>
+            {dupe && <Dupe issue={dupe} />}
             <div className="a-grid2" role="radiogroup" aria-label="When it's ready">
               <button type="button" role="radio" aria-checked={f.publish} className={"a-choice" + (f.publish ? " on" : "")} onClick={() => set("publish", true)}><b>Publish when ready</b><small>Readers can open it as soon as it’s processed</small></button>
               <button type="button" role="radio" aria-checked={!f.publish} className={"a-choice" + (!f.publish ? " on" : "")} onClick={() => set("publish", false)}><b>Keep as draft</b><small>Check it first, publish later</small></button>
@@ -160,6 +178,17 @@ function FoundLinks({ links }: { links?: Record<string, unknown> }) {
       <b>🔗 {all.length ? `${all.length} link${all.length === 1 ? "" : "s"} found and made clickable` : "No links were found in this PDF"}</b>
       {all.length > 0 && <span>{[["Website", "websites"], ["Email", "emails"], ["Goes to a page", "contents / page links"], ["Video", "videos"]].map(([t, n]) => by(t) ? `${by(t)} ${n}` : "").filter(Boolean).join(" · ")}</span>}
       {sites.length > 0 && <span className="meta">{sites.slice(0, 6).join(", ")}{sites.length > 6 ? ` and ${sites.length - 6} more` : ""}</span>}
+    </div>
+  );
+}
+
+// Uploading the same issue twice gives it a second link. Replacing the PDF keeps one link.
+function Dupe({ issue }: { issue: Issue }) {
+  return (
+    <div className="a-warn" role="alert">
+      <b>This issue may already exist: “{issue.title}”{issue.published ? "" : " (draft)"}</b>
+      <span>If you are updating it, replace its PDF instead — the link, embeds, stats, links and videos all stay the same. A new upload gets a different link.</span>
+      <Link className="btn small" href={issueHref(issue, "pdf")}>Replace that issue’s PDF →</Link>
     </div>
   );
 }
