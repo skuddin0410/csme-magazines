@@ -5,7 +5,9 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { sb } from "@/lib/supabase";
 import { AdminProvider, nfmt, shortName, useAdmin } from "./AdminContext";
 import { ShareModal } from "./IssueForms";
+import ContentsModal from "./ContentsModal";
 import LinkEditor from "./LinkEditor";
+import ReuseModal from "./ReuseModal";
 
 // ---------- sign in, then the admin area ----------
 export default function Shell({ children }: { children: React.ReactNode }) {
@@ -120,7 +122,7 @@ function SpeedBar() {
   if (!speed.running) return null;
   return (
     <div className="a-speed" role="status">
-      <b>{speed.mode === "links" ? "🔗 Finding links…" : "⚡ Speeding up issues…"}</b> <span className="meta">Keep this tab open — you can keep working.</span>
+      <b>{speed.mode === "links" ? "🔗 Finding links, contents and repeated ads…" : "⚡ Speeding up issues…"}</b> <span className="meta">Keep this tab open — you can keep working.</span>
       <div className="a-bar"><div style={{ width: speed.pct.toFixed(1) + "%" }} /></div>
       <div className="meta">{speed.text}</div>
       <button className="btn ghost small" type="button" onClick={pauseSpeed}>Pause</button>
@@ -129,9 +131,11 @@ function SpeedBar() {
 }
 
 function Modals() {
-  const { sharing, linking, closeShare, closeLinks, toast, loadAll } = useAdmin();
+  const { sharing, linking, closeShare, closeLinks, toast, loadAll, contentsFor, reuseScope } = useAdmin();
   return (
     <>
+      {contentsFor && <ContentsModal key={contentsFor.id} issue={contentsFor} />}
+      {reuseScope && <ReuseModal key={reuseScope} scope={reuseScope} />}
       {sharing && <ShareModal issue={sharing} toast={toast} onClose={closeShare} />}
       {linking && <LinkEditor issue={linking} toast={toast} onClose={() => { closeLinks(); loadAll(); }} />}
     </>

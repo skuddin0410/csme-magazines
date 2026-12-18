@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { issueHref, shortName, useAdmin } from "@/components/admin/AdminContext";
 import { Check, DropZone, ShareBox } from "@/components/admin/IssueForms";
-import { allLinks, linkAddress, linkType } from "@/lib/links";
+import { allLinks, contentsOf, linkAddress, linkType } from "@/lib/links";
+import { applyMatches, findMatches, loadAllHotspots, SAME_PAGE_STRICT } from "@/lib/reuse";
 import { baseSlug, fileSize, freeSlug, isPdf, uploadNewIssue } from "@/lib/adminPdf";
 import { siteUrl } from "@/lib/config";
 import type { Issue } from "@/lib/types";
@@ -12,13 +13,13 @@ import type { Issue } from "@/lib/types";
 const STEPS = ["Magazine & PDF", "Details", "Who can read it", "Publish"];
 
 export default function UploadPage() {
-  const { data, mag, loadAll, toast } = useAdmin();
+  const { data, mag, loadAll, toast, setIssueLinks, openContents } = useAdmin();
   const router = useRouter();
   const [step, setStep] = useState(1);
   const [file, setFile] = useState<File | null>(null);
   const [f, setF] = useState({ pub: "", title: "", date: "", desc: "", csTitle: "", email: true, publish: true, unlisted: false, download: false, featured: false });
   const [err, setErr] = useState("");
-  const [run, setRun] = useState<{ busy: boolean; text: string; pct: number; done?: Issue | null; failed?: boolean; links?: Record<string, unknown> }>({ busy: false, text: "", pct: 0 });
+  const [run, setRun] = useState<{ busy: boolean; text: string; pct: number; done?: Issue | null; failed?: boolean; links?: Record<string, unknown>; reused?: number }>({ busy: false, text: "", pct: 0 });
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => { setF((x) => ({ ...x, [k]: v })); setErr(""); };
 
   // start with the magazine you're working on
@@ -55,8 +56,20 @@ export default function UploadPage() {
       const r = await uploadNewIssue(file!, { pubId: pub.id, pubSlug: pub.slug, pubName: pub.name, pubShort: pub.short_name as string | null, slug: slug || undefined, title: f.title, date: f.date, desc: f.desc, csTitle: f.csTitle,
         email: f.email, publish: f.publish, unlisted: f.unlisted, download: f.download, featured: f.featured },
         (text, pct) => setRun((x) => ({ ...x, text, pct: pct ?? x.pct })));
-      const fresh = await loadAll();
-      setRun({ busy: false, text: "Done!", pct: 100, done: fresh.issues.find((x) => x.id === r.id) || null, links: r.links });
+      let fresh = await loadAll();
+      // copy ad links from identical pages in earlier issues (strict match, so no review is needed)
+      let reused = 0, links = r.links;
+      try {
+        setRun((x) => ({ ...x, text: "Looking for the same ads in earlier issues…" }));
+        const hs = await loadAllHotspots();
+        const m = findMatches(fresh.issues, hs, (i) => `${shortName(data.pubs.find((p) => p.id === i.publication_id))} · ${i.title}`, { only: r.id, max: SAME_PAGE_STRICT });
+        if (m.length) {
+          const saved = await applyMatches(m, fresh.issues);
+          reused = m.length; links = saved[r.id] || links;
+          setIssueLinks(r.id, links); fresh = await loadAll();
+        }
+      } catch { /* optional step: the issue is uploaded either way */ }
+      setRun({ busy: false, text: "Done!", pct: 100, done: fresh.issues.find((x) => x.id === r.id) || null, links, reused });
       toast("Issue uploaded");
     } catch (e) {
       await loadAll();
@@ -150,7 +163,7 @@ export default function UploadPage() {
             <div className="a-bar big"><div style={{ width: run.pct + "%", background: run.failed ? "#b42318" : run.done ? "#1d6b3a" : undefined }} /></div>
             <p className="status" role="status">{run.text}</p>
           </>}
-          {run.done && <FoundLinks links={run.links} />}
+          {run.done && <FoundLinks links={run.links} reused={run.reused || 0} onCheck={() => run.done && openContents(run.done)} />}
           {run.done && <div className="a-card" style={{ background: "#fbfaf6", marginTop: 16 }}><h2>Share &amp; embed</h2><ShareBox issue={run.done} toast={toast} compact /></div>}
           {run.done && <div className="a-formfoot"><Link className="btn" href={issueHref(run.done)}>Open the issue</Link><Link className="btn ghost" href={issueHref(run.done, "links")}>See all links</Link><button className="btn ghost" type="button" onClick={() => { setFile(null); setF((x) => ({ ...x, title: "", date: "", desc: "", csTitle: "" })); setRun({ busy: false, text: "", pct: 0 }); setStep(1); }}>Upload another</button></div>}
           {run.failed && <div className="a-formfoot"><Link className="btn" href="/admin/issues">Go to issues</Link><button className="btn ghost" type="button" onClick={() => setRun({ busy: false, text: "", pct: 0 })}>Try again</button></div>}
@@ -169,7 +182,8 @@ export default function UploadPage() {
 }
 
 // what the scan found, by type, with the first few addresses
-function FoundLinks({ links }: { links?: Record<string, unknown> }) {
+function FoundLinks({ links, reused, onCheck }: { links?: Record<string, unknown>; reused: number; onCheck: () => void }) {
+  const contents = contentsOf(links);
   const all = allLinks(links);
   const by = (t: string) => all.filter((h) => linkType(h) === t).length;
   const sites = [...new Set(all.filter((h) => h.kind !== "page").map(linkAddress))];
@@ -178,6 +192,9 @@ function FoundLinks({ links }: { links?: Record<string, unknown> }) {
       <b>🔗 {all.length ? `${all.length} link${all.length === 1 ? "" : "s"} found and made clickable` : "No links were found in this PDF"}</b>
       {all.length > 0 && <span>{[["Website", "websites"], ["Email", "emails"], ["Goes to a page", "contents / page links"], ["Video", "videos"]].map(([t, n]) => by(t) ? `${by(t)} ${n}` : "").filter(Boolean).join(" · ")}</span>}
       {sites.length > 0 && <span className="meta">{sites.slice(0, 6).join(", ")}{sites.length > 6 ? ` and ${sites.length - 6} more` : ""}</span>}
+      {contents?.status === "auto" && <span>☰ {contents.count} contents links added automatically. <button type="button" className="a-linkbtn" style={{ padding: 0 }} onClick={onCheck}>Check them</button></span>}
+      {contents?.status === "unsure" && <span>☰ The contents page was found but its page numbers need a quick check. <button type="button" className="a-linkbtn" style={{ padding: 0 }} onClick={onCheck}>Check contents links</button></span>}
+      {reused > 0 && <span>⧉ {reused} ad link{reused === 1 ? "" : "s"} copied from the same ads in earlier issues (marked “Reused” in the Links list).</span>}
     </div>
   );
 }

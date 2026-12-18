@@ -9,7 +9,7 @@ import { isPdf, replaceIssuePdf } from "@/lib/adminPdf";
 import { siteUrl } from "@/lib/config";
 import { sb } from "@/lib/supabase";
 import type { Hot, Issue } from "@/lib/types";
-import { allLinks, countLinks, linkAddress, linksUpToDate, linkType, removedOf } from "@/lib/links";
+import { allLinks, contentsOf, countLinks, isListed, linkAddress, linksUpToDate, linkType, removedOf } from "@/lib/links";
 import { fmtDate, mins, TOPIC_NAMES } from "@/lib/util";
 
 const TABS = [["details", "Details"], ["links", "Links"], ["share", "Share & embed"], ["stats", "Stats"], ["pdf", "Replace PDF"]] as const;
@@ -149,12 +149,13 @@ function SpeedCard({ issue: i }: { issue: Issue }) {
 
 // ---------- every link in the issue, in one place ----------
 type ClickRow = { kind: string; url: string; clicks: number };
-type Row = Hot & { page_number: number; source: "pdf" | "text" | "kept" | "you" };
-const SRC = { pdf: "Link in the PDF", text: "Printed address", kept: "Kept from old PDF", you: "Added by you" };
-const FILTERS = [["all", "All"], ["Website", "Websites"], ["Email", "Emails"], ["Goes to a page", "Contents / page links"], ["Video", "Videos"], ["kept", "Kept from old PDF"], ["you", "Added by you"]] as const;
+type Row = Hot & { page_number: number; source: "pdf" | "text" | "kept" | "contents" | "reused" | "you" };
+const SRC = { pdf: "Link in the PDF", text: "Printed address", kept: "Kept from old PDF", contents: "Contents link", reused: "Reused from another issue", you: "Added by you" };
+const FILTERS = [["all", "All"], ["Website", "Websites"], ["Email", "Emails"], ["Goes to a page", "Page links"], ["Video", "Videos"], ["contents", "Contents links"], ["reused", "Reused ads"], ["kept", "Kept from old PDF"], ["you", "Added by you"]] as const;
+const BY_SOURCE = new Set(["you", "kept", "contents", "reused"]);
 
 function LinksTab({ issue: i }: { issue: Issue }) {
-  const { openLinks, linking, speed, findLinks, patchIssue, toast } = useAdmin();
+  const { openLinks, linking, speed, findLinks, patchIssue, toast, openContents, openReuse } = useAdmin();
   const [hots, setHots] = useState<Hot[] | null>(null);
   const [clicks, setClicks] = useState<Record<string, number>>({});
   const [q, setQ] = useState("");
@@ -171,16 +172,17 @@ function LinksTab({ issue: i }: { issue: Issue }) {
   }, [i.id]);
   useEffect(() => { if (!linking) load(); }, [linking, load]); // reload after the page editor closes
 
-  const listed = !!i.pdf_links;
+  const listed = isListed(i.pdf_links);
+  const contents = contentsOf(i.pdf_links);
   const removed = removedOf(i.pdf_links);
   const rows: Row[] = [
-    ...allLinks(i.pdf_links).map((h) => ({ ...h, source: (h.kept ? "kept" : h.src === "text" ? "text" : "pdf") as Row["source"] })),
+    ...allLinks(i.pdf_links).map((h) => ({ ...h, source: (h.kept ? "kept" : h.src === "contents" ? "contents" : h.src === "reused" ? "reused" : h.src === "text" ? "text" : "pdf") as Row["source"] })),
     ...(hots || []).map((h) => ({ ...h, page_number: h.page_number || 0, source: "you" as const })),
   ].sort((a, b) => a.page_number - b.page_number);
   const ql = q.trim().toLowerCase();
-  const shown = rows.filter((r) => (filter === "all" || (filter === "you" || filter === "kept" ? r.source === filter : linkType(r) === filter))
+  const shown = rows.filter((r) => (filter === "all" || (BY_SOURCE.has(filter) ? r.source === filter : linkType(r) === filter))
     && (!ql || `${r.url || ""} ${r.label || ""} page ${r.page_number}`.toLowerCase().includes(ql)));
-  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => (k === "you" || k === "kept" ? r.source === k : linkType(r) === k)).length]));
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, k === "all" ? rows.length : rows.filter((r) => (BY_SOURCE.has(k) ? r.source === k : linkType(r) === k)).length]));
   const groups = Object.values(shown.reduce((acc, r) => {
     const key = r.kind === "page" ? "page:" + r.target_page : r.url || "";
     (acc[key] ||= { r, pages: [] as number[] }).pages.push(r.page_number);
@@ -226,9 +228,19 @@ function LinksTab({ issue: i }: { issue: Issue }) {
         <div className="a-actions">
           <button className="btn ghost small" type="button" disabled={busy} onClick={() => findLinks([i])}>{busy && speed.mode === "links" ? "Finding links…" : listed ? "Scan the PDF again" : "Find links now"}</button>
           {rows.length > 0 && <button className="btn ghost small" type="button" onClick={csv}>Download list (CSV)</button>}
+          <button className="btn ghost small" type="button" disabled={!i.pdf_path} onClick={() => openContents(i)}>Check contents links</button>
+          <button className="btn ghost small" type="button" onClick={() => openReuse(i.id)}>Find repeated ads</button>
           <button className="btn small" type="button" onClick={() => openLinks(i)}>+ Add a link or video</button>
         </div>
       </div>
+      {contents?.status === "unsure" && (
+        <div className="a-warn">
+          <b>The contents page was found{contents.count ? ` (${contents.count} entries)` : ""}, but its page numbers need a quick check</b>
+          <span>The magazine’s printed page numbers couldn’t be matched to the PDF for sure, so no contents links were added yet. It takes about 30 seconds.</span>
+          <button className="btn small" type="button" onClick={() => openContents(i)}>Check contents links</button>
+        </div>
+      )}
+      {contents?.status === "auto" && <p className="a-note">{contents.count} contents links were added automatically. <button type="button" className="a-linkbtn" style={{ padding: 0 }} onClick={() => openContents(i)}>Check them</button></p>}
       {rows.some((r) => r.source === "kept") && (
         <div className="a-warn">
           <b>{rows.filter((r) => r.source === "kept").length} link(s) were kept from the previous PDF</b>
@@ -236,7 +248,7 @@ function LinksTab({ issue: i }: { issue: Issue }) {
           <button className="btn ghost small" type="button" onClick={turnOffKept}>Turn off all kept links</button>
         </div>
       )}
-      {listed && !linksUpToDate(i.pdf_links) && <p className="a-note">This issue was scanned before printed web and email addresses were detected. Press <b>Scan the PDF again</b> to find those too — links you turned off stay off.</p>}
+      {listed && !linksUpToDate(i.pdf_links) && <p className="a-note">This issue was scanned before the newest link finding (printed addresses, contents links, repeated ads). Press <b>Scan the PDF again</b> to update it — links you turned off stay off.</p>}
       {!listed && <p className="a-note">Press <b>Find links now</b> to list every website, email and contents link in the PDF, including addresses printed as text. Takes a few seconds; readers can click them straight away.</p>}
 
       {rows.length > 0 && <>
@@ -258,7 +270,7 @@ function LinksTab({ issue: i }: { issue: Issue }) {
             <tbody>{shown.map((r, k) => (
               <tr key={k}><td>{r.page_number}</td><td>{linkType(r)}{r.kind === "video" && r.source === "you" ? ` (${r.video_mode === "overlay" ? "pop-up" : r.video_mode === "inline" ? "on page" : "auto-plays"})` : ""}</td>
                 <td className="a-url"><a href={href(r)} target="_blank" rel="noopener">{linkAddress(r)}</a>{r.label ? <small className="meta"> · {r.label}</small> : null}</td>
-                <td><span className={"a-pill " + (r.source === "you" ? "plum" : r.source === "text" || r.source === "kept" ? "amber" : "blue")}>{SRC[r.source]}</span></td>
+                <td><span className={"a-pill " + (r.source === "you" ? "plum" : r.source === "text" || r.source === "kept" ? "amber" : r.source === "reused" || r.source === "contents" ? "ok" : "blue")}>{SRC[r.source]}</span>{r.from ? <small className="meta" style={{ display: "block" }}>{r.from}</small> : null}</td>
                 <td className="n">{r.kind === "page" ? "—" : nfmt(clicks[r.url || ""])}</td>
                 <td className="n" style={{ whiteSpace: "nowrap" }}>{r.source === "you"
                   ? <><button className="btn ghost small" type="button" onClick={() => openLinks(i)}>Edit</button> <button className="btn ghost small" type="button" onClick={() => delMine(r)}>Remove</button></>

@@ -1,6 +1,7 @@
 "use client";
-import { allLinks, linksByPage, removedOf, withRemoved } from "./links";
-import { loadPdfjs, pdfLinks, type PdfDoc, type PdfPage } from "./pdf";
+import { type ContentsEntry, detectContents } from "./contents";
+import { allLinks, type ContentsInfo, contentsOf, fingerprintsOf, linksByPage, LINKS_VERSION, removedOf, withRemoved } from "./links";
+import { analyzePage, fingerprint, imageFingerprint, loadPdfjs, pageFingerprint, type PdfDoc, type PdfPage, type TextLine } from "./pdf";
 import { sb } from "./supabase";
 import { slugify } from "./util";
 import type { Hot } from "./types";
@@ -42,7 +43,7 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
   const db = sb();
   const prev = await previousLinks(issueId);
   await db.from("issues").update({ pages_ready: false }).eq("id", issueId);
-  const links: Record<number, Hot[]> = {}, uploads: Promise<void>[] = [];
+  const c = newCollect(), uploads: Promise<void>[] = [];
   const put = (path: string, blob: Blob) => db.storage.from("issue-pages").upload(path, blob, { contentType: "image/jpeg", upsert: true, cacheControl: "31536000" })
     .then((r) => { if (r.error) throw new Error(r.error.message); });
   for (let n = 1; n <= doc.numPages; n++) {
@@ -56,22 +57,60 @@ export async function makePages(issueId: string, doc: PdfDoc, progress?: (n: num
     const tc = document.createElement("canvas"); tc.width = THUMB_W; tc.height = Math.round(THUMB_W * cv.height / cv.width);
     tc.getContext("2d")!.drawImage(cv, 0, 0, tc.width, tc.height);
     const [big, small] = await Promise.all([toBlob(cv, 0.82), toBlob(tc, 0.75)]);
-    const l = await pageLinks(doc, page);
-    if (l.length) links[n] = l;
+    await collectPage(doc, page, n, c);
+    const fp = fingerprint(tc); if (fp) c.hashes[n] = fp;
     page.cleanup();
     uploads.push(put(`${issueId}/${n}.jpg`, big), put(`${issueId}/t${n}.jpg`, small));
     if (uploads.length >= 6) await Promise.all(uploads.splice(0));
     progress && progress(n, doc.numPages);
   }
   await Promise.all(uploads);
-  const saved = keepPrevious(prev, links, doc.numPages);
+  const saved = finish(prev, c, doc.numPages);
   const { error } = await db.from("issues").update({ pages_ready: true, pdf_links: saved }).eq("id", issueId);
   if (error) throw new Error(error.message);
   return saved;
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const pageLinks = async (doc: PdfDoc, page: PdfPage) => (await pdfLinks(doc, page)).map(({ fromPdf, ...x }) => x as Hot);
+// ---------- what one pass over the pages collects ----------
+type Collect = { links: Record<number, Hot[]>; lines: TextLine[][]; folios: (number | null)[]; hashes: Record<number, string> };
+const newCollect = (): Collect => ({ links: {}, lines: [], folios: [], hashes: {} });
+
+async function collectPage(doc: PdfDoc, page: PdfPage, n: number, c: Collect) {
+  const info = await analyzePage(doc, page);
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const l = info.links.map(({ fromPdf, ...x }) => x as Hot);
+  if (l.length) c.links[n] = l;
+  if (n <= 10) c.lines[n - 1] = info.lines; // the contents page is near the front
+  c.folios[n - 1] = info.folio;
+}
+
+/** Contents links made from a detected (or admin-checked) contents page. */
+export function contentsLinks(page: number, entries: ContentsEntry[], shift: number, numPages: number): Hot[] {
+  return entries.map((e) => ({ ...e.box, kind: "page" as const, target_page: e.printed + shift, label: e.title, src: "contents" as const }))
+    .filter((h) => h.target_page >= 1 && h.target_page <= numPages && h.target_page !== page);
+}
+
+/** Put a pass together: contents links (unless an admin checked or turned them off), fingerprints, and earlier links. */
+function finish(prev: Record<string, unknown> | null, c: Collect, numPages: number) {
+  const info = contentsOf(prev);
+  const adminDecided = !!info && (info.status === "checked" || info.status === "off");
+  let contents: ContentsInfo = info || { status: "none" };
+  const fresh: Record<number, Hot[]> = Object.fromEntries(Object.entries(c.links).map(([n, l]) => [n, [...l]]));
+  if (!adminDecided) {
+    const realPageLinks = Object.values(c.links).flat().filter((h) => h.kind === "page").length;
+    const r = realPageLinks >= 3 ? null : detectContents(c.lines, c.folios, numPages);
+    if (!r) contents = { status: "none" };
+    else {
+      contents = { status: r.sure ? "auto" : "unsure", page: r.page, shift: r.shift, count: r.entries.length };
+      if (r.sure) {
+        const add = contentsLinks(r.page, r.entries, r.shift, numPages);
+        if (add.length) fresh[r.page] = [...(fresh[r.page] || []), ...add];
+      }
+    }
+  }
+  const hashes = Object.keys(c.hashes).length ? c.hashes : fingerprintsOf(prev);
+  return keepPrevious(prev, fresh, numPages, { _h: hashes, _contents: contents }, !adminDecided);
+}
 
 async function previousLinks(issueId: string) {
   const { data } = await sb().from("issues").select("pdf_links").eq("id", issueId).maybeSingle();
@@ -81,9 +120,11 @@ async function previousLinks(issueId: string) {
 /**
  * Nothing is lost when a PDF is scanned again or replaced: links the previous scan had that the new
  * one doesn't find (for example an edited PDF exported without some links) are kept and marked
- * `kept`, so they can be checked. Links turned off stay off.
+ * `kept`, so they can be checked. Links turned off stay off. Reused ad links stay; contents links
+ * stay when an admin checked them, and are replaced by the new detection otherwise.
  */
-function keepPrevious(prev: Record<string, unknown> | null, fresh: Record<number, Hot[]>, numPages: number) {
+function keepPrevious(prev: Record<string, unknown> | null, fresh: Record<number, Hot[]>, numPages: number,
+  extra: Record<string, unknown> = {}, dropOldContents = true) {
   const removed = removedOf(prev);
   const old = linksByPage(prev); // without turned-off ones
   const urls = new Set(Object.values(fresh).flat().filter((h) => h.url).map((h) => h.url));
@@ -91,30 +132,69 @@ function keepPrevious(prev: Record<string, unknown> | null, fresh: Record<number
   for (const [k, list] of Object.entries(old)) {
     const n = +k; if (n > numPages) continue;
     for (const h of list) {
+      if (h.src === "contents") {
+        if (!dropOldContents && (h.target_page || 0) <= numPages) (out[n] ||= []).push(h);
+        continue;
+      }
+      if (h.src === "reused") {
+        if (!(out[n] || []).some((x) => x.url === h.url)) (out[n] ||= []).push(h);
+        continue;
+      }
       const found = h.kind === "page"
         ? (fresh[n] || []).some((x) => x.kind === "page" && x.target_page === h.target_page) || (h.target_page || 0) > numPages
         : urls.has(h.url);
       if (!found) (out[n] ||= []).push({ ...h, kept: true });
     }
   }
-  return withRemoved(out, removed);
+  return withRemoved(out, removed, extra);
 }
 
-/** Find every link in an issue's PDF and save the list (no page pictures — takes seconds, not minutes). */
-export async function scanLinks(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void) {
+/**
+ * Find every link in an issue's PDF and save the list (no page pictures — takes seconds, not minutes).
+ * Also reads the contents page and takes a fingerprint of each page (from the saved thumbnails when the
+ * issue has them, which is quicker).
+ */
+export async function scanLinks(issueId: string, doc: PdfDoc, progress?: (n: number, total: number) => void, pagesReady = false) {
   const prev = await previousLinks(issueId);
-  const links: Record<number, Hot[]> = {};
+  const c = newCollect();
+  let thumbs: string[] = [];
+  if (pagesReady) {
+    const paths = Array.from({ length: doc.numPages }, (_, i) => `${issueId}/t${i + 1}.jpg`);
+    const { data } = await sb().storage.from("issue-pages").createSignedUrls(paths, 3600);
+    thumbs = (data || []).map((x) => x.signedUrl || "");
+  }
   for (let n = 1; n <= doc.numPages; n++) {
     const page = await doc.getPage(n);
-    const l = await pageLinks(doc, page);
-    if (l.length) links[n] = l;
+    await collectPage(doc, page, n, c);
+    let fp = thumbs[n - 1] ? await imageFingerprint(thumbs[n - 1]) : "";
+    if (!fp) fp = await pageFingerprint(page); // no thumbnail, or it couldn't be read
+    if (fp) c.hashes[n] = fp;
     page.cleanup();
     progress && progress(n, doc.numPages);
   }
-  const saved = keepPrevious(prev, links, doc.numPages);
+  const saved = finish(prev, c, doc.numPages);
   const { error } = await sb().from("issues").update({ pdf_links: saved }).eq("id", issueId);
   if (error) throw new Error(error.message);
   return saved;
+}
+
+/** Save contents links an admin checked in the review window (or turn them off). */
+export async function saveContents(issueId: string, numPages: number, choice: { page: number; entries: ContentsEntry[]; shift: number } | "off") {
+  const prev = (await previousLinks(issueId)) || {};
+  const out: Record<string, unknown> = { ...prev };
+  // take out the old contents links on every page
+  for (const [k, v] of Object.entries(prev)) if (/^\d+$/.test(k) && Array.isArray(v)) out[k] = (v as Hot[]).filter((h) => h.src !== "contents");
+  if (choice === "off") out._contents = { status: "off" };
+  else {
+    const add = contentsLinks(choice.page, choice.entries, choice.shift, numPages);
+    out[choice.page] = [...((out[choice.page] as Hot[]) || []), ...add];
+    out._contents = { status: "checked", page: choice.page, shift: choice.shift, count: add.length };
+  }
+  for (const k of Object.keys(out)) if (/^\d+$/.test(k) && !(out[k] as Hot[]).length) delete out[k];
+  if (!("_v" in out)) out._v = LINKS_VERSION;
+  const { error } = await sb().from("issues").update({ pdf_links: out }).eq("id", issueId);
+  if (error) throw new Error(error.message);
+  return out;
 }
 
 // ---------- the issue's permanent link ----------

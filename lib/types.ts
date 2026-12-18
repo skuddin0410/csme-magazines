@@ -48,7 +48,9 @@ export type Hot = {
   label?: string | null;
   fromPdf?: boolean;
   /** where an automatic link came from: a real link in the PDF, or an address printed as text */
-  src?: "pdf" | "text";
+  src?: "pdf" | "text" | "contents" | "reused";
+  /** for reused ad links: where the link was copied from, e.g. "SMB AI · October 2026 · p.12" */
+  from?: string;
   /** kept from an earlier version of the PDF because the new one does not have it */
   kept?: boolean;
 };

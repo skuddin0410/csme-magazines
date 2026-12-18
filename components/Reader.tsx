@@ -237,7 +237,12 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
         canvas.width = Math.floor(vp.width); canvas.height = Math.floor(vp.height);
         await page.render({ canvasContext: canvas.getContext("2d"), viewport: vp }).promise;
         const src = await new Promise<string>((r) => canvas.toBlob((b) => r(URL.createObjectURL(b!)), "image/jpeg", 0.88));
-        if (!pdfLinksByPage[n]) { const removed = removedOf(issue.pdf_links); pdfLinksByPage[n] = (await pdfLinks(pdf, page)).filter((h) => !isRemoved(removed, n, h)); }
+        if (!pdfLinksByPage[n]) {
+          const removed = removedOf(issue.pdf_links);
+          // links read live from the PDF, plus saved ones the PDF itself doesn't have (contents links, reused ad links, kept links)
+          const saved = (linksByPage(issue.pdf_links)[n] || []).filter((h) => h.src === "contents" || h.src === "reused" || h.kept);
+          pdfLinksByPage[n] = [...(await pdfLinks(pdf, page)).filter((h) => !isRemoved(removed, n, h)), ...saved];
+        }
         if (forZoom) return src;
         const el = root.querySelector(`.page[data-n="${n}"]`);
         if (el) {

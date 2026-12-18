@@ -28,6 +28,17 @@ export function loadPdfjs() {
  *  - web addresses and email addresses that are only printed as text (www.company.ca, name@company.ca).
  */
 export async function pdfLinks(pdf: PdfDoc, page: PdfPage): Promise<Hot[]> {
+  return (await analyzePage(pdf, page)).links;
+}
+
+export type Box = { x: number; y: number; w: number; h: number };
+type Seg = { start: number; end: number; x: number; y: number; w: number; h: number };
+/** One line of text on a page, with where it sits (box: 0–1 of the page, top-left origin). */
+export type TextLine = { text: string; segs: Seg[]; box: Box };
+export type PageInfo = { links: Hot[]; lines: TextLine[]; folio: number | null };
+
+/** Everything the admin needs from one page in a single pass: links, text lines and the printed page number. */
+export async function analyzePage(pdf: PdfDoc, page: PdfPage): Promise<PageInfo> {
   const base = page.getViewport({ scale: 1 });
   const anns = await page.getAnnotations({ intent: "display" }).catch(() => []);
   const out: Hot[] = [];
@@ -51,18 +62,13 @@ export async function pdfLinks(pdf: PdfDoc, page: PdfPage): Promise<Hot[]> {
       } catch { /* ignore broken links */ }
     }
   }
-  try { out.push(...(await textLinks(page, base, out))); } catch { /* text could not be read */ }
-  return out;
+  let lines: TextLine[] = [];
+  try { lines = await readLines(page, base); out.push(...textLinks(lines, base, out)); } catch { /* text could not be read */ }
+  return { links: out, lines, folio: folioOf(lines) };
 }
 
-// ---------- web and email addresses printed as text ----------
-const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
-const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"'“”‘’()[\]{}|]+|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|ca|org|net|io|ai|co|us|eu|info|biz|app|news|media|gov|edu|tv|me|online|store|shop)\b(?:\/[^\s<>"'“”‘’()[\]{}|]*)?/gi;
-
-type Seg = { start: number; end: number; x: number; y: number; w: number; h: number };
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function textLinks(page: PdfPage, base: any, existing: Hot[]): Promise<Hot[]> {
+async function readLines(page: PdfPage, base: any): Promise<TextLine[]> {
   const tc = await page.getTextContent();
   // put the page's text back together line by line, remembering where each piece sits
   const lines: { text: string; segs: Seg[] }[] = [];
@@ -73,13 +79,48 @@ async function textLinks(page: PdfPage, base: any, existing: Hot[]): Promise<Hot
     if (Math.abs(t[1]) > 0.01 || Math.abs(t[2]) > 0.01) { cur = null; continue; } // skip rotated text
     const h = it.height || Math.hypot(t[2], t[3]) || 10;
     const x = t[4], y = t[5];
-    const newLine = !cur || Math.abs(y - lastY) > h * 0.5 || x < lastEnd - h;
+    const newLine = !cur || Math.abs(y - lastY) > h * 0.5 || x < lastEnd - h || x - lastEnd > h * 3;
     if (newLine) { cur = { text: "", segs: [] }; lines.push(cur); }
     else if (x - lastEnd > h * 0.25 && !/\s$/.test(cur!.text) && it.str && !/^\s/.test(it.str)) cur!.text += " ";
     if (it.str) { cur!.segs.push({ start: cur!.text.length, end: cur!.text.length + it.str.length, x, y, w: it.width, h }); cur!.text += it.str; }
     lastY = y; lastEnd = x + it.width;
     if (it.hasEOL) cur = null;
   }
+  return lines.filter((l) => l.text.trim() && l.segs.length).map((l) => ({ ...l, box: segBox(l.segs, base) }));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function segBox(segs: Seg[], base: any, from = 0, to = Infinity): Box {
+  let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+  for (const g of segs) {
+    if (g.end <= from || g.start >= to) continue;
+    const len = Math.max(1, g.end - g.start);
+    const a = Math.max(from, g.start) - g.start, b = Math.min(to, g.end) - g.start;
+    x1 = Math.min(x1, g.x + (g.w * a) / len); x2 = Math.max(x2, g.x + (g.w * b) / len);
+    y1 = Math.min(y1, g.y - g.h * 0.25); y2 = Math.max(y2, g.y + g.h * 0.9);
+  }
+  if (!isFinite(x1)) return { x: 0, y: 0, w: 0, h: 0 };
+  const [vx1, vy1, vx2, vy2] = base.convertToViewportRectangle([x1, y1, x2, y2]);
+  return { x: Math.min(vx1, vx2) / base.width, y: Math.min(vy1, vy2) / base.height, w: Math.abs(vx2 - vx1) / base.width, h: Math.abs(vy2 - vy1) / base.height };
+}
+
+/** The printed page number in the top or bottom margin ("24", "Page 24", "24 | CanadianSME"), if any. */
+function folioOf(lines: TextLine[]): number | null {
+  for (const l of lines) {
+    if (!(l.box.y < 0.08 || l.box.y + l.box.h > 0.92)) continue;
+    const t = l.text.trim();
+    const m = t.match(/^(?:page\s*)?(\d{1,3})$/i) || t.match(/^(\d{1,3})\s*[|•·–—-]\s*\D/) || t.match(/\D\s*[|•·–—-]\s*(\d{1,3})$/);
+    if (m) return +m[1];
+  }
+  return null;
+}
+
+// ---------- web and email addresses printed as text ----------
+const EMAIL_RE = /[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi;
+const URL_RE = /(?:https?:\/\/|www\.)[^\s<>"'“”‘’()[\]{}|]+|\b[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?:com|ca|org|net|io|ai|co|us|eu|info|biz|app|news|media|gov|edu|tv|me|online|store|shop)\b(?:\/[^\s<>"'“”‘’()[\]{}|]*)?/gi;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function textLinks(lines: TextLine[], base: any, existing: Hot[]): Hot[] {
   const found: Hot[] = [];
   const seen = new Set<string>();
   for (const line of lines) {
@@ -99,19 +140,8 @@ async function textLinks(page: PdfPage, base: any, existing: Hot[]): Promise<Hot
       matches.push({ s, e: s + shown.length, url });
     }
     for (const m of matches) {
-      const end = m.e;
-      // the area the text covers
-      let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
-      for (const g of line.segs) {
-        if (g.end <= m.s || g.start >= end) continue;
-        const len = Math.max(1, g.end - g.start);
-        const a = Math.max(m.s, g.start) - g.start, b = Math.min(end, g.end) - g.start;
-        x1 = Math.min(x1, g.x + (g.w * a) / len); x2 = Math.max(x2, g.x + (g.w * b) / len);
-        y1 = Math.min(y1, g.y - g.h * 0.25); y2 = Math.max(y2, g.y + g.h * 0.9);
-      }
-      if (!isFinite(x1) || x2 - x1 <= 0) continue;
-      const [vx1, vy1, vx2, vy2] = base.convertToViewportRectangle([x1, y1, x2, y2]);
-      const box = { x: Math.min(vx1, vx2) / base.width, y: Math.min(vy1, vy2) / base.height, w: Math.abs(vx2 - vx1) / base.width, h: Math.abs(vy2 - vy1) / base.height };
+      const box = segBox(line.segs, base, m.s, m.e);
+      if (box.w <= 0) continue;
       const cx = box.x + box.w / 2, cy = box.y + box.h / 2;
       if (existing.some((l) => cx >= l.x && cx <= l.x + l.w && cy >= l.y && cy <= l.y + l.h)) continue; // already a real link
       const key = m.url + "@" + box.x.toFixed(3) + "," + box.y.toFixed(3);
@@ -120,6 +150,53 @@ async function textLinks(page: PdfPage, base: any, existing: Hot[]): Promise<Hot
     }
   }
   return found;
+}
+
+// ---------- page fingerprints (to spot the same ad in other issues) ----------
+// A 64-bit "difference hash" of a tiny grey version of the page. The same ad page gives
+// (nearly) the same fingerprint in every issue; different pages differ in ~30 of 64 bits.
+export function fingerprint(src: CanvasImageSource): string {
+  const c = document.createElement("canvas"); c.width = 9; c.height = 8;
+  const ctx = c.getContext("2d", { willReadFrequently: true })!;
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 9, 8);
+  ctx.drawImage(src, 0, 0, 9, 8);
+  const d = ctx.getImageData(0, 0, 9, 8).data;
+  const g = (x: number, y: number) => { const i = (y * 9 + x) * 4; return d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114; };
+  let hex = "", ones = 0;
+  for (let y = 0; y < 8; y++) {
+    let byte = 0;
+    for (let x = 0; x < 8; x++) { const bit = g(x, y) > g(x + 1, y) ? 1 : 0; byte = (byte << 1) | bit; ones += bit; }
+    hex += byte.toString(16).padStart(2, "0");
+  }
+  return ones < 8 || ones > 56 ? "" : hex; // nearly blank pages can't be told apart: skip them
+}
+
+/** Fingerprint a page straight from the PDF (small render). */
+export async function pageFingerprint(page: PdfPage): Promise<string> {
+  const v = page.getViewport({ scale: 1 });
+  const vp = page.getViewport({ scale: 48 / v.width });
+  const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(vp.width)); c.height = Math.max(1, Math.round(vp.height));
+  const ctx = c.getContext("2d")!; ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+  try { await page.render({ canvasContext: ctx, viewport: vp }).promise; } catch { return ""; }
+  return fingerprint(c);
+}
+
+/** Fingerprint from an image address (the saved page thumbnails). */
+export function imageFingerprint(url: string): Promise<string> {
+  return new Promise((resolve) => {
+    const im = new Image(); im.crossOrigin = "anonymous";
+    im.onload = () => { try { resolve(fingerprint(im)); } catch { resolve(""); } };
+    im.onerror = () => resolve("");
+    im.src = url;
+  });
+}
+
+/** How many of the 64 bits differ (0 = identical). */
+export function fpDistance(a: string, b: string) {
+  if (a.length !== 16 || b.length !== 16) return 64;
+  let n = 0;
+  for (let i = 0; i < 16; i += 8) { let v = (parseInt(a.slice(i, i + 8), 16) ^ parseInt(b.slice(i, i + 8), 16)) >>> 0; while (v) { v &= v - 1; n++; } }
+  return n;
 }
 
 export type ThumbStrip = { setActive(nums: number[]): void; setBadge(n: number, text: string): void; destroy(): void };

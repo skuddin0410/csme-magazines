@@ -4,6 +4,7 @@
 // stops an upload or a speed-up, and a change on one screen shows on all of them.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { makePages, openStoredPdf, Paused, scanLinks } from "@/lib/adminPdf";
+import { linksUpToDate } from "@/lib/links";
 import { sb } from "@/lib/supabase";
 import type { Issue, Publication } from "@/lib/types";
 
@@ -26,6 +27,12 @@ type Ctx = {
   speed: Speed; speedUp: (list: Issue[]) => void; findLinks: (list: Issue[]) => void; pauseSpeed: () => void;
   openShare: (i: Issue) => void; openLinks: (i: Issue) => void;
   sharing: Issue | null; linking: Issue | null; closeShare: () => void; closeLinks: () => void;
+  /** contents review window for one issue */
+  contentsFor: Issue | null; openContents: (i: Issue) => void; closeContents: () => void;
+  /** repeated-ads window: one issue's id, or "all" */
+  reuseScope: string | null; openReuse: (scope: string) => void; closeReuse: () => void;
+  /** put a saved link list into the local data so every screen shows it straight away */
+  setIssueLinks: (id: string, pl: Record<string, unknown>) => void;
   signOut: () => void;
 };
 
@@ -111,7 +118,7 @@ export function AdminProvider({ who, children }: { who: string; children: React.
           const links = await makePages(i.id, doc, step, () => stopRef.current);
           patchLocal(i.id, { pages_ready: true, pdf_links: links });
         } else {
-          const links = await scanLinks(i.id, doc, step);
+          const links = await scanLinks(i.id, doc, step, !!i.pages_ready);
           patchLocal(i.id, { pdf_links: links });
         }
         doc.destroy(); done++;
@@ -122,7 +129,7 @@ export function AdminProvider({ who, children }: { who: string; children: React.
     }
     runningRef.current = false; setSpeed({ running: false, pct: 0, text: "", mode });
     const fresh = await loadAll();
-    const left = mode === "speed" ? fresh.issues.filter((x) => !x.pages_ready && x.pdf_path).length : fresh.issues.filter((x) => !x.pdf_links && x.pdf_path).length;
+    const left = mode === "speed" ? fresh.issues.filter((x) => !x.pages_ready && x.pdf_path).length : fresh.issues.filter((x) => !linksUpToDate(x.pdf_links) && x.pdf_path).length;
     const what = mode === "speed" ? "speed up" : "scan for links";
     toast(stopRef.current ? `Paused. ${left} issue(s) still to ${what}.` : failed.length ? `Done, but ${failed.length} issue(s) had a problem: ${failed.join(", ")}` : mode === "speed" ? "All done — these issues now open fast." : "Done — links found and listed.");
     stopRef.current = false;
@@ -139,11 +146,16 @@ export function AdminProvider({ who, children }: { who: string; children: React.
 
   const [sharing, setSharing] = useState<Issue | null>(null);
   const [linking, setLinking] = useState<Issue | null>(null);
+  const [contentsFor, setContentsFor] = useState<Issue | null>(null);
+  const [reuseScope, setReuseScope] = useState<string | null>(null);
 
   const value: Ctx = {
     who, data, loadAll, toast, mag, setMag, pubOf, inMag, patchIssue, deleteIssue,
     speed, speedUp, findLinks, pauseSpeed,
     sharing, linking,
+    contentsFor, openContents: (i) => setContentsFor(i), closeContents: () => setContentsFor(null),
+    reuseScope, openReuse: (scope) => setReuseScope(scope), closeReuse: () => setReuseScope(null),
+    setIssueLinks: (id, pl) => patchLocal(id, { pdf_links: pl }),
     openShare: (i) => { setSharing(i); if (!i.published) toast("Note: this issue is still a draft — publish it so readers can open it."); },
     openLinks: (i) => setLinking(i),
     closeShare: () => setSharing(null),

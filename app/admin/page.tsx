@@ -1,10 +1,10 @@
 "use client";
 import Link from "next/link";
 import { issueHref, nfmt, shortName, useAdmin } from "@/components/admin/AdminContext";
-import { countLinks, linksUpToDate } from "@/lib/links";
+import { contentsOf, countLinks, fingerprintsOf, linksUpToDate } from "@/lib/links";
 
 export default function Dashboard() {
-  const { data, inMag, mag, speed, speedUp, findLinks, pubOf } = useAdmin();
+  const { data, inMag, mag, speed, speedUp, findLinks, pubOf, openReuse } = useAdmin();
   const { issues, stats, rcounts, pubs, loaded } = data;
   const mine = issues.filter(inMag);
   const sum = (k: "opens" | "page_views" | "link_clicks" | "video_plays") => mine.reduce((a, i) => a + Number(stats[i.id]?.[k] || 0), 0);
@@ -15,6 +15,8 @@ export default function Dashboard() {
   const featured = mine.some((i) => i.featured && i.published);
   const unscanned = mine.filter((i) => i.pdf_path && !linksUpToDate(i.pdf_links));
   const linkTotal = mine.reduce((a, i) => a + countLinks(i.pdf_links), 0);
+  const unsure = mine.filter((i) => contentsOf(i.pdf_links)?.status === "unsure");
+  const fingerprinted = mine.filter((i) => Object.keys(fingerprintsOf(i.pdf_links)).length).length;
   const top = [...mine].sort((a, b) => Number(stats[b.id]?.opens || 0) - Number(stats[a.id]?.opens || 0)).filter((i) => stats[i.id]?.opens).slice(0, 5);
   const magName = mag === "all" ? `all ${pubs.length} magazines` : shortName(pubs.find((p) => p.slug === mag));
   const hour = new Date().getHours();
@@ -38,7 +40,7 @@ export default function Dashboard() {
         <section className="a-card" style={{ flex: "3 1 460px" }}>
           <h2>Needs attention</h2>
           <p className="meta" style={{ margin: "0 0 10px" }}>Fix these and readers get a faster, cleaner experience.</p>
-          {!slow.length && !drafts.length && featured && !unscanned.length && <p className="a-empty">All good — nothing needs attention.</p>}
+          {!slow.length && !drafts.length && featured && !unscanned.length && !unsure.length && <p className="a-empty">All good — nothing needs attention.</p>}
           {slow.length > 0 && (
             <div className="a-todo"><i className="t-amber">⚡</i>
               <div><b>{nfmt(slow.length)} issue{slow.length === 1 ? " is" : "s are"} slow to open</b><span>Make fast page pictures once — readers stop waiting for the full PDF.</span></div>
@@ -47,8 +49,21 @@ export default function Dashboard() {
           )}
           {unscanned.length > 0 && (
             <div className="a-todo"><i className="t-blue">🔗</i>
-              <div><b>Find the links in {nfmt(unscanned.length)} issue{unscanned.length === 1 ? "" : "s"}</b><span>Lists every website, email and contents link — including addresses printed as text — so readers can click them. Takes seconds per issue.</span></div>
+              <div><b>Find the links in {nfmt(unscanned.length)} issue{unscanned.length === 1 ? "" : "s"}</b><span>Lists every website and email link (including addresses printed as text), adds contents links, and fingerprints each page so repeated ads can get their links. Runs in the background; keep this tab open.</span></div>
               <button className="btn ghost small" type="button" disabled={speed.running} onClick={() => findLinks(unscanned)}>Find links</button>
+            </div>
+          )}
+          {unsure.length > 0 && (
+            <div className="a-todo"><i className="t-amber">☰</i>
+              <div><b>{nfmt(unsure.length)} issue{unsure.length === 1 ? " needs" : "s need"} a quick contents check</b>
+                <span>The contents page was found but its page numbers need confirming (about 30 seconds each): {unsure.slice(0, 4).map((i, k) => <span key={i.id}>{k ? ", " : ""}<Link href={issueHref(i, "links")}>{shortName(pubOf(i))} · {i.title}</Link></span>)}{unsure.length > 4 ? ` and ${unsure.length - 4} more` : ""}</span></div>
+              <Link className="btn ghost small" href={issueHref(unsure[0], "links")}>Check first</Link>
+            </div>
+          )}
+          {fingerprinted >= 2 && (
+            <div className="a-todo"><i className="t-plum">⧉</i>
+              <div><b>Reuse ad links across issues</b><span>Finds the same ad in different issues and copies its links to the copies that have none. You review the list before anything is added.</span></div>
+              <button className="btn ghost small" type="button" onClick={() => openReuse("all")}>Find repeated ads</button>
             </div>
           )}
           {drafts.length > 0 && (
