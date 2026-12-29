@@ -7,7 +7,7 @@ import { Check, DropZone, ShareBox } from "@/components/admin/IssueForms";
 import { allLinks, contentsOf, linkAddress, linkType } from "@/lib/links";
 import { applyMatches, findMatches, loadAllHotspots, SAME_PAGE_STRICT } from "@/lib/reuse";
 import { baseSlug, fileSize, freeSlug, isPdf, uploadNewIssue } from "@/lib/adminPdf";
-import { siteUrl } from "@/lib/config";
+import { EMAIL_LATER, siteUrl } from "@/lib/config";
 import type { Issue } from "@/lib/types";
 
 const STEPS = ["Magazine & PDF", "Details", "Who can read it", "Publish"];
@@ -26,7 +26,7 @@ export default function UploadPage() {
   useEffect(() => {
     if (f.pub || !data.pubs.length) return;
     const p = data.pubs.find((x) => x.slug === mag) || data.pubs[0];
-    setF((x) => ({ ...x, pub: p.id }));
+    setF((x) => ({ ...x, pub: p.id, email: !EMAIL_LATER.includes(p.slug) }));
   }, [data.pubs, mag, f.pub]);
   // keep the browser from leaving mid-upload
   useEffect(() => {
@@ -109,7 +109,7 @@ export default function UploadPage() {
           <p className="meta" style={{ marginTop: 0 }}>Pick the magazine first — the issue is filed under it.</p>
           <div className="a-maggrid" role="radiogroup" aria-label="Magazine">
             {data.pubs.map((p) => (
-              <button key={p.id} type="button" role="radio" aria-checked={f.pub === p.id} className={"a-magcard" + (f.pub === p.id ? " on" : "")} onClick={() => set("pub", p.id)}>
+              <button key={p.id} type="button" role="radio" aria-checked={f.pub === p.id} className={"a-magcard" + (f.pub === p.id ? " on" : "")} onClick={() => { set("pub", p.id); set("email", !EMAIL_LATER.includes(p.slug)); }}>
                 <span className="a-swatch" style={{ background: (p.accent_color as string) || "#002364" }} /><span className="a-grow"><b>{shortName(p)}</b></span>
               </button>
             ))}

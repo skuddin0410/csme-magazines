@@ -10,3 +10,8 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://read.canad
 
 const isLocal = (h: string) => h === "localhost" || h === "127.0.0.1" || h.endsWith(".local");
 export const siteUrl = () => (typeof window !== "undefined" && isLocal(window.location.hostname) ? window.location.origin : SITE_URL);
+
+// Magazines whose issues open without the email form. Instead, readers get a small invitation to leave their
+// email after they have been reading for a while. They can close it and read on.
+export const EMAIL_LATER = ["indigenous-sme"];
+export const EMAIL_LATER_SECONDS = 90;
