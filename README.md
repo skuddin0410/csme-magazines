@@ -18,6 +18,12 @@ It uses the same Supabase project as the old HTML version — no database change
 Old addresses (`read.html`, `admin.html`, `index.html`) redirect to the new ones, so shared
 links and embeds already on other websites keep working.
 
+## Asking for an email
+
+Each issue has "Ask for email first" on or off. Magazines listed in `EMAIL_LATER` (`lib/config.ts`, now Indigenous SME) open
+straight away; after 90 seconds of reading a small invitation asks for an email. Readers can close it and read on; it stays
+away for 30 days. Emails land in Audience as usual.
+
 ## Run locally
 
 ```

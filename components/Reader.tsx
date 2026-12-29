@@ -2,7 +2,7 @@
 // The flip-book reader. The page-flip library draws the book itself, so the
 // book area is driven directly (outside React) after the page shell renders.
 import { useEffect, useRef } from "react";
-import { SUPABASE_KEY, SUPABASE_URL, siteUrl } from "@/lib/config";
+import { EMAIL_LATER, EMAIL_LATER_SECONDS, SUPABASE_KEY, SUPABASE_URL, siteUrl } from "@/lib/config";
 import { isRemoved, linksByPage, removedOf } from "@/lib/links";
 import { loadPdfjs, pdfLinks, thumbStrip, type PdfDoc, type ThumbStrip } from "@/lib/pdf";
 import { sb } from "@/lib/supabase";
@@ -117,7 +117,47 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
         return false;
       }
       if (out.pages && out.pages.length) { thumbUrls = out.thumbs || null; loadImages(out.url, out.pages); } else loadPdf(out.url);
+      inviteLater();
       return true;
+    }
+
+    // ---------- the invitation to leave an email, after a while ----------
+    // Only counts time while the issue is open and in view. Never blocks reading, and stays away for 30 days once closed.
+    function inviteLater() {
+      if (issue.requires_email || EMBED || readerEmail || !EMAIL_LATER.includes(issue.publications.slug)) return;
+      if (Date.now() - Number(store.get("mag_invite_closed") || 0) < 30 * 864e5) return;
+      let secs = 0;
+      const timer = window.setInterval(() => {
+        if (document.visibilityState !== "visible") return;
+        secs++;
+        if (secs < EMAIL_LATER_SECONDS || $("zoom").classList.contains("on") || $("vmodal").classList.contains("on")) return;
+        clearInterval(timer);
+        showInvite();
+      }, 1000);
+      cleanups.push(() => clearInterval(timer));
+    }
+    function closeInvite() { $("invite").style.display = "none"; store.set("mag_invite_closed", String(Date.now())); }
+    function showInvite() {
+      $("invite").style.display = "block";
+      $("iclose").onclick = closeInvite;
+      $("ilater").onclick = closeInvite;
+      $<HTMLFormElement>("iform").onsubmit = async (e) => {
+        e.preventDefault();
+        const email = $<HTMLInputElement>("iemail").value.trim();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { $("ierr").textContent = "Please enter a valid email address."; return; }
+        $<HTMLButtonElement>("isubmit").disabled = true; $("ierr").textContent = "";
+        let ok = false;
+        try {
+          ok = (await fetch(SUPABASE_URL + "/functions/v1/open-issue", { method: "POST",
+            headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+            body: JSON.stringify({ issue_id: issue.id, email, consent: true }) })).ok;
+        } catch { /* no connection */ }
+        if (!alive) return;
+        $<HTMLButtonElement>("isubmit").disabled = false;
+        if (!ok) { $("ierr").textContent = "Connection problem. Please try again."; return; }
+        readerEmail = email.toLowerCase(); store.set("mag_reader_email", readerEmail);
+        $("invite").style.display = "none"; toast("Thank you! We'll email you the next issue.");
+      };
     }
 
     // ---------- the book ----------
@@ -359,7 +399,8 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
       const a = document.createElement("a"); a.href = pdfUrl + (pdfUrl.includes("?") ? "&" : "?") + "download=" + encodeURIComponent(name); a.click();
     };
     on(window, "keydown", ((e: KeyboardEvent) => {
-      if (e.key === "Escape") { closeVideo(); $("zoom").classList.remove("on"); }
+      if (e.key === "Escape") { closeVideo(); $("zoom").classList.remove("on"); if ($("invite").style.display === "block") closeInvite(); }
+      if ((e.target as HTMLElement).id === "iemail") return; // typing an address must not turn pages
       if (!flip || $("zoom").classList.contains("on") || $("vmodal").classList.contains("on")) return;
       if (e.key === "ArrowRight") flip.flipNext();
       if (e.key === "ArrowLeft") flip.flipPrev();
@@ -424,6 +465,19 @@ export default function Reader({ slug, startPage, embedParam }: Props) {
           </form>
         </div>
       </div>
+
+      <section className="invite" id="invite" aria-label="Get the next issue by email" style={{ display: "none" }}>
+        <button className="x" id="iclose" type="button" aria-label="Close">✕</button>
+        <form id="iform" noValidate>
+          <h2>Enjoying this issue?</h2>
+          <p>Get the next one free by email.</p>
+          <label htmlFor="iemail">Email address</label>
+          <input type="email" id="iemail" required autoComplete="email" placeholder="you@company.com" />
+          <div className="err" id="ierr" role="alert" />
+          <div className="row"><button className="btn" type="submit" id="isubmit">Send me new issues</button><button className="later" id="ilater" type="button">Not now</button></div>
+          <small>New issues and news from CanadianSME Media Group. You can unsubscribe at any time.</small>
+        </form>
+      </section>
 
       <div className="modal" id="vmodal"><div className="vbox"><button className="x" id="vclose" aria-label="Close">✕</button><div id="vholder" style={{ width: "100%", height: "100%" }} /></div></div>
       <div className="zoom" id="zoom">

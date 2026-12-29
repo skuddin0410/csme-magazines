@@ -79,6 +79,16 @@
 .mag .gatebox p { color: var(--muted); margin: 0 0 6px; font-size: 14px; }
 .mag .gatebox .consent { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: var(--muted); margin: 14px 0 18px; }
 .mag .gatebox .err { color: #b42318; font-size: 13px; min-height: 18px; margin-top: 8px; }
+.mag .invite { position: fixed; right: 20px; bottom: 76px; z-index: 40; width: min(360px, calc(100vw - 24px)); background: #fff; color: var(--ink); border-radius: 12px; padding: 22px; box-shadow: 0 20px 60px rgba(0,0,0,.55); border-top: 4px solid var(--accent); }
+.mag .invite h2 { font-family: var(--serif); font-size: 23px; margin: 0 32px 2px 0; line-height: 1.15; }
+.mag .invite p { margin: 0 0 6px; color: var(--muted); font-size: 15px; }
+.mag .invite .x { position: absolute; right: 8px; top: 8px; width: 40px; height: 40px; border: 0; border-radius: 8px; background: none; color: var(--ink); font-size: 16px; cursor: pointer; }
+.mag .invite .x:hover, .mag .invite .later:hover { background: #f1f1f3; }
+.mag .invite .err { color: #b42318; font-size: 13px; min-height: 18px; margin: 4px 0; }
+.mag .invite .row { display: flex; gap: 6px; align-items: center; }
+.mag .invite .later { border: 0; background: none; color: var(--ink); min-height: 40px; padding: 0 12px; border-radius: 8px; font: inherit; font-size: 14px; cursor: pointer; }
+.mag .invite small { display: block; margin-top: 10px; color: var(--muted); font-size: 12px; line-height: 1.4; }
+@media (max-width: 680px) { .mag .invite { right: 12px; bottom: 66px; padding: 18px; } }
 @media (max-width: 680px) { .mag .rbar { gap: 6px; padding: 8px 10px; } .mag .rbar .title small, .mag #shareBtn { display: none; } .mag .pcount { min-width: 54px; } .mag .gatebox { grid-template-columns: 1fr; } .mag .gatebox .gcover { min-height: 260px; padding: 14px; } .mag .stage { padding: 8px 6px; } .mag .nav { display: none; } }
 
 .mag .modal { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.85); display: none; align-items: center; justify-content: center; padding: 24px; }
